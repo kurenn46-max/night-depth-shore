@@ -58,6 +58,12 @@
   #modalClose { float:right; border:0; background:none; font-size:18px; color:#666; }
   .leaflet-container { -webkit-tap-highlight-color: transparent; }
   .zooming .depth-label { display:none; }
+  @media (max-width: 430px) {
+    #hdr { padding:5px 6px; gap:5px; }
+    #hdr .t { font-size:12px; }
+    #hdr .badge { font-size:8px; padding:2px 4px; }
+    #infoBtn, #panelBtn { font-size:11px; padding:4px 6px; }
+  }
 </style>
 </head>
 <body>
@@ -419,8 +425,12 @@ function renderZoneCanvas(z){
   // distance to the nearest nodata cell).
   var N = z.rows * z.cols, INF = 1e9;
   var ed = new Float32Array(N);
-  for (var k = 0; k < N; k++)
-    ed[k] = z.depthAt((k / z.cols) | 0, k % z.cols) === null ? 0 : INF;
+  for (var k = 0; k < N; k++){
+    var rr = (k / z.cols) | 0, cc = k % z.cols;
+    // out-of-grid counts as nodata so the outer rim feathers too
+    ed[k] = z.depthAt(rr, cc) === null ? 0 :
+      (rr === 0 || cc === 0 || rr === z.rows - 1 || cc === z.cols - 1) ? 1 : INF;
+  }
   for (var r = 0; r < z.rows; r++) for (var c = 0; c < z.cols; c++){
     var i = r * z.cols + c; if (!ed[i]) continue;
     var m = ed[i];
@@ -556,8 +566,10 @@ function rebuildLabels(){
   labelGroup.clearLayers();
   var b = map.getBounds();
   var w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
-  // inset the sampling bounds so labels are not clipped at screen edges
-  var mx = (e - w) * 0.03, my = (n - s) * 0.03;
+  // inset the sampling bounds by ~one label width so labels are not
+  // clipped at the screen edges
+  var sz = map.getSize();
+  var mx = (e - w) * (36 / sz.x), my = (n - s) * (28 / sz.y);
   w += mx; e -= mx; s += my; n -= my;
   var z = activeZoneId && zones[activeZoneId] && zones[activeZoneId].grid;
   var labels = [];
@@ -635,7 +647,7 @@ function shiftBottomUI(up){
   if (up){
     var h = card.offsetHeight + 16;
     legend.style.bottom = h + "px";
-    back.style.bottom = (h + 8) + "px";
+    back.style.bottom = (h + 70) + "px";
     if (zc) zc.style.bottom = (h - 6) + "px";
   } else {
     legend.style.bottom = ""; back.style.bottom = "";
