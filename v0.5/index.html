@@ -72,7 +72,7 @@
 <div id="hint">タップ：水深 ／ ゾーン拡大で詳細表示</div>
 <div id="layers">
   <label><input type="checkbox" id="lyContour" checked> 等深線</label>
-  <label><input type="checkbox" id="lyDist"> 岸からの距離線</label>
+  <label><input type="checkbox" id="lyDist" checked> 岸からの距離線</label>
   <label><input type="checkbox" id="lyPoints"> 実測点（ICESat-2）</label>
   <label><input type="checkbox" id="lySlope"> かけ上がり</label>
   <label><input type="checkbox" id="lyConf"> 信頼度（点模様）</label>
@@ -352,7 +352,7 @@ var zoneMeta = {}; CORE.ZONE_MANIFEST.zones.forEach(function(z){ zoneMeta[z.id] 
 var zones = {};       // id -> {grid, canvas, contourGroups, distGroups, slope, points}
 var activeZoneId = null;
 var curTier = "wide";
-var contourOn = true, distOn = false, pointsOn = false, slopeOn = false, confOn = false;
+var contourOn = true, distOn = true, pointsOn = false, slopeOn = false, confOn = false;
 
 // --- base canvas (GMRT, direct colours; already smooth) ---
 function renderBaseCanvas(){
