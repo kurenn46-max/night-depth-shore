@@ -561,11 +561,18 @@ function keepLabel(lat, lon){
   var p = map.latLngToContainerPoint([lat, lon]);
   var sz = map.getSize();
   if (p.x < 32 || p.x > sz.x - 32 || p.y < 30 || p.y > sz.y - 24) return false;
-  var lg = document.getElementById("legend").getBoundingClientRect();
   var mr = document.getElementById("map").getBoundingClientRect();
-  var lx = lg.left - mr.left, ly = lg.top - mr.top;
-  if (p.x > lx - 6 && p.x < lx + lg.width + 6 &&
-      p.y > ly - 6 && p.y < ly + lg.height + 6) return false;
+  var blockers = [document.getElementById("legend"),
+                  document.getElementById("backBtn"),
+                  document.querySelector(".leaflet-bottom.leaflet-right")];
+  for (var i = 0; i < blockers.length; i++){
+    var el = blockers[i];
+    if (!el || el.offsetParent === null) continue;
+    var r = el.getBoundingClientRect();
+    var lx = r.left - mr.left, ly = r.top - mr.top;
+    if (p.x > lx - 6 && p.x < lx + r.width + 6 &&
+        p.y > ly - 6 && p.y < ly + r.height + 6) return false;
+  }
   return true;
 }
 function rebuildLabels(){
@@ -581,7 +588,7 @@ function rebuildLabels(){
   var labels = [];
   if (z){
     var spacing = curTier === "wide" ? 60 : curTier === "mid" ? 75 : 90;
-    var cap = curTier === "wide" ? 14 : curTier === "mid" ? 36 : 50;
+    var cap = curTier === "wide" ? 12 : curTier === "mid" ? 26 : 34;
     labels = CORE.sampleLabels(z, spacing, CORE.cellPxAtZoom(z, map.getZoom()), cap, w, s, e, n);
     labels.forEach(function(L0){
       if (!keepLabel(L0.lat, L0.lon)) return;
@@ -592,8 +599,9 @@ function rebuildLabels(){
     });
   } else if (map.getZoom() >= 11){
     labels = CORE.sampleLabels(CORE.BASE, 110, CORE.cellPxAtZoom(CORE.BASE, map.getZoom()),
-      25, w, s, e, n);
+      20, w, s, e, n);
     labels.forEach(function(L0){
+      if (!keepLabel(L0.lat, L0.lon)) return;
       labelGroup.addLayer(L.marker([L0.lat, L0.lon],
         { interactive: false, icon: L.divIcon({ className: "depth-label base",
           html: "<span>" + Math.round(L0.depth) + "m</span>", iconSize: null }) }));
@@ -603,13 +611,14 @@ function rebuildLabels(){
 var labelTimer = null;
 function scheduleLabels(){
   if (labelTimer) clearTimeout(labelTimer);
-  labelTimer = setTimeout(rebuildLabels, 150);
+  labelTimer = setTimeout(rebuildLabels, 250);
 }
 function onViewChanged(){
   // At close zoom the coarse base grid must read as coarse reference
   // cells, not as a smooth dark wash: switch its rendering to crisp.
   var bel = baseOverlay.getElement();
   if (bel) bel.style.imageRendering = map.getZoom() >= 13 ? "pixelated" : "auto";
+  baseOverlay.setOpacity(map.getZoom() >= 14 ? 0.5 : map.getZoom() === 13 ? 0.68 : 0.84);
   var zid = zoneAtCenter();
   var tier = CORE.tierForZoom(map.getZoom());
   var tierChanged = tier !== curTier;
