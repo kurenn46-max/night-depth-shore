@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>NIGHT DEPTH - 舞鶴〜越前</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { margin:0; padding:0; height:100%; font-family: sans-serif; }
+  #map { position:absolute; inset:0; }
+  #hdr { position:absolute; top:0; left:0; right:0; z-index:1000; background:rgba(8,38,63,.92); color:#fff;
+         padding:5px 10px; display:flex; align-items:center; gap:8px; }
+  #hdr .t { font-size:14px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #hdr .badge { margin-left:auto; background:#c62828; color:#fff; font-size:10px; font-weight:700;
+                padding:2px 6px; border-radius:4px; white-space:nowrap; }
+  #infoBtn { background:#ffffff; color:#08263f; border:0; border-radius:6px; padding:5px 10px;
+             font-size:12px; font-weight:700; white-space:nowrap; }
+  #hint { position:absolute; top:44px; left:50%; transform:translateX(-50%); z-index:999; text-align:center;
+          font-size:12px; color:#fff; background:rgba(0,0,0,.45); padding:3px 12px;
+          border-radius:12px; white-space:nowrap; transition:opacity .8s; }
+  #panelBtn { position:absolute; top:44px; right:10px; z-index:1001; background:#fff; color:#08263f;
+              border:0; border-radius:8px; padding:7px 12px; font-size:13px; font-weight:700;
+              box-shadow:0 1px 5px rgba(0,0,0,.4); }
+  #layers { position:absolute; top:82px; right:10px; z-index:1000; background:rgba(255,255,255,.96);
+            border-radius:8px; padding:8px 10px; font-size:13px; box-shadow:0 1px 5px rgba(0,0,0,.4);
+            display:none; max-width:200px; }
+  #layers label { display:block; padding:2px 0; }
+  #layers .zttl { font-weight:700; margin:6px 0 2px; font-size:12px; color:#08263f; }
+  #layers .zbtn { display:inline-block; margin:2px 2px 0 0; padding:4px 8px; border-radius:10px;
+                  background:#e3eef7; color:#08263f; font-size:12px; font-weight:700; border:0; }
+  #backBtn { position:absolute; right:10px; bottom:100px; z-index:1000; background:rgba(255,255,255,.95);
+             color:#08263f; border:0; border-radius:16px; padding:8px 12px; font-size:13px;
+             font-weight:700; box-shadow:0 1px 5px rgba(0,0,0,.4); }
+  #legend { position:absolute; left:10px; bottom:24px; z-index:1000; background:rgba(255,255,255,.92);
+            border-radius:8px; padding:6px 8px; font-size:11px; color:#08263f;
+            box-shadow:0 1px 5px rgba(0,0,0,.35); }
+  #legend .lcap { font-weight:700; margin-bottom:2px; }
+  #legend .lstrip span { display:inline-block; width:15px; height:13px; font-size:8px;
+                         text-align:center; line-height:13px; color:#08306b; }
+  #legend .lstrip span.dk { color:#ffffff; }
+  #legend .lnote { margin-top:2px; }
+  .depth-label { background:none; border:none; pointer-events:none; }
+  .depth-label span { display:inline-block; transform:translate(-50%,-50%);
+    padding:1px 4px; border-radius:8px; background:rgba(6,40,80,.45);
+    color:#ffffff; font-size:15px; font-weight:700;
+    text-shadow:0 0 3px #08306b, 1px 1px 2px #08306b; }
+  .depth-label.base span { font-size:13px; background:rgba(6,40,80,.35); }
+  #card { position:absolute; left:10px; right:10px; bottom:10px; z-index:1002; background:#fff;
+          border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,.45); padding:10px 12px;
+          display:none; font-size:13px; color:#08263f; }
+  #card .depth { font-size:20px; font-weight:700; }
+  #cardClose { float:right; border:0; background:none; font-size:16px; color:#666; }
+  #profile { position:absolute; left:0; right:0; bottom:0; z-index:1003; background:#fff;
+             box-shadow:0 -2px 10px rgba(0,0,0,.4); padding:8px 10px; display:none; }
+  #profile .ttl { font-size:13px; font-weight:700; color:#08263f; }
+  #profileClose { float:right; border:0; background:none; font-size:16px; color:#666; }
+  #modal { position:absolute; inset:0; z-index:1100; background:rgba(0,0,0,.55); display:none; }
+  #modal .box { background:#fff; margin:36px 14px; border-radius:10px; padding:14px 16px;
+                font-size:13px; color:#08263f; max-height:82%; overflow:auto; line-height:1.55; }
+  #modalClose { float:right; border:0; background:none; font-size:18px; color:#666; }
+  .leaflet-container { -webkit-tap-highlight-color: transparent; }
+  .zooming .depth-label { display:none; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="hdr">
+  <div class="t">NIGHT DEPTH｜舞鶴〜越前</div>
+  <span class="badge">推定データ・航海利用不可</span>
+  <button id="infoBtn">情報</button>
+</div>
+<div id="hint">タップ：水深 ／ ゾーン拡大で詳細表示</div>
+<button id="panelBtn">表示・海域</button>
+<div id="layers">
+  <label><input type="checkbox" id="lyContour" checked> 等深線</label>
+  <label><input type="checkbox" id="lyDist"> 岸からの距離線</label>
+  <label><input type="checkbox" id="lyPoints"> 実測点（ICESat-2）</label>
+  <label><input type="checkbox" id="lySlope"> かけ上がり</label>
+  <label><input type="checkbox" id="lyConf"> 信頼度（点模様）</label>
+  <div class="zttl">詳細ゾーンへ移動</div>
+  <div id="zoneBtns"></div>
+</div>
+<button id="backBtn">◎ 全体に戻る</button>
+<div id="legend">
+  <div class="lcap">水深（m）</div>
+  <div class="lstrip"><span style="background:#f7fbff">0</span><span style="background:#deebf7">1</span><span style="background:#c6dbef">2</span><span style="background:#9ecae1">3</span><span style="background:#6baed6">4</span><span class="dk" style="background:#4292c6">5</span><span class="dk" style="background:#2171b5">6</span><span class="dk" style="background:#08519c">7</span><span class="dk" style="background:#08306b">8</span><span class="dk" style="background:#041f4a">9</span></div>
+  <div class="lnote">10m以深は順に濃色 ／ 数字＝その地点の水深</div>
+</div>
+<div id="card"><button id="cardClose">×</button><div class="depth" id="cardDepth">-</div><div id="cardDist"></div><div id="cardConf"></div></div>
+<div id="profile"><button id="profileClose">×</button><div class="ttl">海底断面図</div><canvas id="profileCv" width="640" height="180" style="width:100%;height:auto"></canvas><div id="profileNote" style="font-size:12px;color:#08263f"></div></div>
+<div id="modal"><div class="box"><button id="modalClose">×</button><div id="modalBody"></div></div></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data-base.js"></script>
+<script id="core">
+"use strict";
+// ==== NIGHT DEPTH mission core: wide-area base grid + SDB detail zones ====
+var ZONE_MANIFEST = __ZONE_MANIFEST__;
+function b64ToBytes(s){
+  var bin = atob(s), out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+// --- base grid (GMRT, ~200 m display cells, uint8 metres, 255 = none) ---
+var BASE = (function(){
+  var meta = window.BASE_META;
+  var bytes = b64ToBytes(window.BASE_B64);
+  return { rows: meta.rows, cols: meta.cols, lon0: meta.lon0, lat1: meta.lat1,
+           dlon: meta.dlon, dlat: meta.dlat, data: bytes,
+           lonOfCol: function(c){ return this.lon0 + (c + 0.5) * this.dlon; },
+           latOfRow: function(r){ return this.lat1 - (r + 0.5) * this.dlat; },
+           cellAt: function(lon, lat){
+             var c = Math.floor((lon - this.lon0) / this.dlon);
+             var r = Math.floor((this.lat1 - lat) / this.dlat);
+             if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) return null;
+             var v = this.data[r * this.cols + c];
+             return v === 255 ? null : { depth: v, row: r, col: c };
+           },
+           depthAt: function(r, c){
+             if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) return null;
+             var v = this.data[r * this.cols + c];
+             return v === 255 ? null : v;
+           } };
+})();
+// --- zones ---
+function makeZoneGrid(raw){
+  var depthBytes = b64ToBytes(raw.depthB64);
+  var distBytes = b64ToBytes(raw.distB64);
+  var depth = new Int16Array(depthBytes.buffer, depthBytes.byteOffset, depthBytes.length / 2);
+  var dist = new Uint16Array(distBytes.buffer, distBytes.byteOffset, distBytes.length / 2);
+  return { id: raw.id, name: raw.name, rows: raw.rows, cols: raw.cols,
+    lon0: raw.lon0, lat1: raw.lat1, dlon: raw.dlon, dlat: raw.dlat,
+    bounds: raw.bounds, rmse: raw.rmse, mae: raw.mae, n: raw.n,
+    points: raw.points || [], depth: depth, dist: dist,
+    lonOfCol: function(c){ return this.lon0 + (c + 0.5) * this.dlon; },
+    latOfRow: function(r){ return this.lat1 - (r + 0.5) * this.dlat; },
+    contains: function(lon, lat){
+      return lon >= this.bounds[1] && lon <= this.bounds[3] &&
+             lat >= this.bounds[0] && lat <= this.bounds[2];
+    },
+    cellAt: function(lon, lat){
+      var c = Math.floor((lon - this.lon0) / this.dlon);
+      var r = Math.floor((this.lat1 - lat) / this.dlat);
+      if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) return null;
+      var v = this.depth[r * this.cols + c];
+      if (v === -9999) return null;
+      var d = this.dist[r * this.cols + c];
+      return { depth: v / 10, dist: d === 65535 ? null : d, row: r, col: c };
+    },
+    depthAt: function(r, c){
+      if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) return null;
+      var v = this.depth[r * this.cols + c];
+      return v === -9999 ? null : v / 10;
+    },
+    distAt: function(r, c){
+      if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) return null;
+      var v = this.dist[r * this.cols + c];
+      return v === 65535 ? null : v;
+    } };
+}
+function addZoneFieldMethods(z){
+  // 3x3 mean-smoothed field + gradient (kakeagari), ported from V0.3.
+  var SM = new Float32Array(z.rows * z.cols).fill(NaN);
+  for (var r = 0; r < z.rows; r++){
+    for (var c = 0; c < z.cols; c++){
+      if (z.depthAt(r, c) === null) continue;
+      var sum = 0, cnt = 0;
+      for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++){
+        var d = z.depthAt(r + dr, c + dc);
+        if (d !== null){ sum += d; cnt++; }
+      }
+      SM[r * z.cols + c] = sum / cnt;
+    }
+  }
+  z.gradientAt = function(r, c){
+    if (z.depthAt(r, c) === null) return null;
+    var s0 = SM[r * z.cols + c], g = 0, ok = false;
+    var nb = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]];
+    for (var i = 0; i < 4; i++){
+      var rr = nb[i][0], cc = nb[i][1];
+      if (rr < 0 || cc < 0 || rr >= z.rows || cc >= z.cols) continue;
+      var s = SM[rr * z.cols + cc];
+      if (!isNaN(s)){ g = Math.max(g, Math.abs(s - s0)); ok = true; }
+    }
+    return ok ? g : null;
+  };
+  // 3x3 median of raw depths, for DISPLAY colours only (numbers, taps
+  // and contours always use the raw estimates; see info modal).
+  z.medianAt = function(r, c){
+    var vals = [];
+    for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++){
+      var d = z.depthAt(r + dr, c + dc);
+      if (d !== null) vals.push(d);
+    }
+    if (!vals.length) return null;
+    vals.sort(function(a, b){ return a - b; });
+    return vals[Math.floor(vals.length / 2)];
+  };
+  return z;
+}
+// --- colours: 1 m bands 0..9, then deep bands (display only) ---
+var BAND_RGB = [[247, 251, 255], [222, 235, 247], [198, 219, 239],
+                [158, 202, 225], [107, 174, 214], [66, 146, 198],
+                [33, 113, 181], [8, 81, 156], [8, 48, 107], [4, 31, 74]];
+var DEEP_RGB = [[3, 26, 64], [3, 22, 54], [2, 18, 44], [2, 14, 34], [1, 9, 24]];
+function colorForDepth(d){
+  if (d === null || d === undefined || isNaN(d)) return null;
+  if (d < 10) return BAND_RGB[Math.max(0, Math.floor(Math.max(0, d)))].slice();
+  if (d < 15) return DEEP_RGB[0].slice();
+  if (d < 20) return DEEP_RGB[1].slice();
+  if (d < 30) return DEEP_RGB[2].slice();
+  if (d < 50) return DEEP_RGB[3].slice();
+  return DEEP_RGB[4].slice();
+}
+function displayDepth(d){ return d === null || d === undefined ? null : Math.max(0, d); }
+// --- marching squares over any grid (faithful port of the tested
+// V0.3 implementation); get(r, c) -> number or null. Segments are
+// [[lon, lat], [lon, lat]] pairs. ---
+function marchingField(grid, get, level){
+  var segs = [];
+  function pt(rr, cc){ return [grid.lonOfCol(cc), grid.latOfRow(rr)]; }
+  for (var r = 0; r < grid.rows - 1; r++){
+    for (var c = 0; c < grid.cols - 1; c++){
+      var v = [get(r, c), get(r, c + 1), get(r + 1, c + 1), get(r + 1, c)]; // TL TR BR BL
+      if (v.some(function(x){ return x === null || isNaN(x); })) continue;
+      var code = 0;
+      for (var k = 0; k < 4; k++) if (v[k] >= level) code |= (1 << k);
+      if (code === 0 || code === 15) continue;
+      var P = [[c, r], [c + 1, r], [c + 1, r + 1], [c, r + 1]];
+      function interp(p, q, vp, vq){
+        var t = (vq === vp) ? 0.5 : (level - vp) / (vq - vp);
+        return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+      }
+      var E = [interp(P[0], P[1], v[0], v[1]),
+               interp(P[1], P[2], v[1], v[2]),
+               interp(P[3], P[2], v[3], v[2]),
+               interp(P[0], P[3], v[0], v[3])];
+      var table = {1: [[0, 3]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]],
+                   5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]], 8: [[3, 2]],
+                   9: [[0, 2]], 10: [[3, 2], [0, 1]], 11: [[1, 2]], 12: [[3, 1]],
+                   13: [[0, 1]], 14: [[0, 3]]};
+      var pairs = table[code] || [];
+      for (var s = 0; s < pairs.length; s++){
+        var e1 = E[pairs[s][0]], e2 = E[pairs[s][1]];
+        segs.push([pt(e1[1], e1[0]), pt(e2[1], e2[0])]);
+      }
+    }
+  }
+  return segs;
+}
+function marching(grid, level){
+  return marchingField(grid, function(r, c){ return grid.depthAt(r, c); }, level);
+}
+// --- zoom tiers (zone mode, same design as V0.3) ---
+function tierForZoom(z){ if (z <= 13) return "wide"; if (z <= 15) return "mid"; return "detail"; }
+function levelsForTier(tier){
+  if (tier === "wide") return [5];
+  if (tier === "mid") return [2, 5];
+  return [1, 2, 3, 5, 7];
+}
+function distLevelsForTier(tier){
+  if (tier === "wide") return [300];
+  if (tier === "mid") return [100, 300];
+  return [30, 50, 100, 150, 300];
+}
+var BASE_LEVELS = [10, 20, 30, 50];
+// --- label sampling (greedy max-spacing, works on any grid) ---
+function sampleLabels(grid, spacingPx, cellPx, cap, w, s, e, n, fmt){
+  var stride = Math.max(3, Math.min(240, Math.round(spacingPx / Math.max(0.2, cellPx))));
+  var c0 = Math.max(0, Math.floor((w - grid.lon0) / grid.dlon));
+  var c1 = Math.min(grid.cols - 1, Math.ceil((e - grid.lon0) / grid.dlon));
+  var r0 = Math.max(0, Math.floor((grid.lat1 - n) / grid.dlat));
+  var r1 = Math.min(grid.rows - 1, Math.ceil((grid.lat1 - s) / grid.dlat));
+  var kept = [];
+  var sub = Math.max(1, Math.floor(stride / 3));
+  for (var r = r0; r <= r1 && kept.length < cap; r += sub){
+    for (var c = c0; c <= c1 && kept.length < cap; c += sub){
+      var d = grid.depthAt(r, c);
+      if (d === null) continue;
+      var dd = displayDepth(d);
+      var ok = true;
+      for (var i = 0; i < kept.length; i++){
+        var dx = kept[i]._c - c, dy = kept[i]._r - r;
+        if (dx * dx + dy * dy < Math.pow(stride * 0.9, 2)) { ok = false; break; }
+      }
+      if (ok) kept.push({ lon: grid.lonOfCol(c), lat: grid.latOfRow(r), depth: dd, _r: r, _c: c });
+    }
+  }
+  return kept;
+}
+function cellPxAtZoom(grid, z){
+  var lat = grid.lat1 - grid.rows * grid.dlat / 2;
+  var mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, z);
+  return (grid.dlon * 91190) / mpp;
+}
+// --- geometry helpers ---
+function utm53(lon, lat){
+  var k0 = 0.9996, a = 6378137.0, f = 1 / 298.257223563;
+  var e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+  var lam0 = 135.0 * Math.PI / 180, phi = lat * Math.PI / 180, lam = lon * Math.PI / 180;
+  var N = a / Math.sqrt(1 - e2 * Math.sin(phi) * Math.sin(phi));
+  var T = Math.tan(phi) * Math.tan(phi), C = ep2 * Math.cos(phi) * Math.cos(phi);
+  var A = Math.cos(phi) * (lam - lam0);
+  var M = a * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256) * phi
+    - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 * e2 * e2 / 1024) * Math.sin(2 * phi)
+    + (15 * e2 * e2 / 256 + 45 * e2 * e2 * e2 / 1024) * Math.sin(4 * phi)
+    - (35 * e2 * e2 * e2 / 3072) * Math.sin(6 * phi));
+  var x = k0 * N * (A + (1 - T + C) * A * A * A / 6
+    + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * Math.pow(A, 5) / 120) + 500000;
+  var y = k0 * (M + N * Math.tan(phi) * (A * A / 2
+    + (5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4) / 24
+    + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * Math.pow(A, 6) / 720));
+  return [x, y];
+}
+function distM(a, b){
+  var pa = utm53(a[1], a[0]), pb = utm53(b[1], b[0]);
+  return Math.hypot(pa[0] - pb[0], pa[1] - pb[1]);
+}
+function sampleProfile(grid, a, b, stepM){
+  var len = distM(a, b);
+  var n = Math.max(2, Math.ceil(len / (stepM || 10)) + 1);
+  var pts = [];
+  for (var i = 0; i < n; i++){
+    var t = i / (n - 1);
+    var lon = a[1] + (b[1] - a[1]) * t, lat = a[0] + (b[0] - a[0]) * t;
+    var cell = grid.cellAt(lon, lat);
+    pts.push({ s: len * t, depth: cell ? displayDepth(cell.depth) : null });
+  }
+  return { length: len, pts: pts };
+}
+var DEPTH_CORE = { BASE: BASE, ZONE_MANIFEST: ZONE_MANIFEST, makeZoneGrid: makeZoneGrid,
+  addZoneFieldMethods: addZoneFieldMethods,
+  colorForDepth: colorForDepth, BAND_RGB: BAND_RGB, DEEP_RGB: DEEP_RGB,
+  displayDepth: displayDepth, marching: marching, marchingField: marchingField,
+  tierForZoom: tierForZoom,
+  levelsForTier: levelsForTier, distLevelsForTier: distLevelsForTier,
+  BASE_LEVELS: BASE_LEVELS, sampleLabels: sampleLabels, cellPxAtZoom: cellPxAtZoom,
+  distM: distM, sampleProfile: sampleProfile, utm53: utm53 };
+if (typeof window !== "undefined") window.DEPTH_CORE = DEPTH_CORE;
+</script>
+<script>
+"use strict";
+// ==== UI: wide-area base + lazy SDB detail zones (V0.3 design lineage) ====
+var CORE = window.DEPTH_CORE;
+var REGION_BOUNDS = [[35.28, 135.15], [36.12, 136.35]];
+var map = L.map("map", { maxZoom: 17, minZoom: 9, zoomControl: false });
+map.fitBounds(REGION_BOUNDS);
+L.control.zoom({ position: "bottomright" }).addTo(map);
+L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png",
+  { maxZoom: 17, attribution: "地理院タイル" }).addTo(map);
+L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
+
+var zoneMeta = {}; CORE.ZONE_MANIFEST.zones.forEach(function(z){ zoneMeta[z.id] = z; });
+var zones = {};       // id -> {grid, canvas, contourGroups, distGroups, slope, points}
+var activeZoneId = null;
+var curTier = "wide";
+var contourOn = true, distOn = false, pointsOn = false, slopeOn = false, confOn = false;
+
+// --- base canvas (GMRT, direct colours; already smooth) ---
+function renderBaseCanvas(){
+  var B = CORE.BASE;
+  var cv = document.createElement("canvas"); cv.width = B.cols; cv.height = B.rows;
+  var ctx = cv.getContext("2d");
+  var img = ctx.createImageData(B.cols, B.rows);
+  for (var r = 0; r < B.rows; r++) for (var c = 0; c < B.cols; c++){
+    var d = B.depthAt(r, c); if (d === null) continue;
+    var col = CORE.colorForDepth(d); var i = (r * B.cols + c) * 4;
+    img.data[i] = col[0]; img.data[i + 1] = col[1]; img.data[i + 2] = col[2]; img.data[i + 3] = 235;
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv.toDataURL();
+}
+var baseBounds = [[CORE.BASE.lat1 - CORE.BASE.rows * CORE.BASE.dlat, CORE.BASE.lon0],
+                  [CORE.BASE.lat1, CORE.BASE.lon0 + CORE.BASE.cols * CORE.BASE.dlon]];
+L.imageOverlay(renderBaseCanvas(), baseBounds, { opacity: 0.92, interactive: false }).addTo(map);
+
+// --- base contours (10/20/30/50 m) ---
+function segLayer(segs, style){
+  var lines = segs.map(function(s){ return [[s[0][1], s[0][0]], [s[1][1], s[1][0]]]; });
+  return L.polyline(lines, style);
+}
+var baseContourGroup = L.layerGroup();
+CORE.BASE_LEVELS.forEach(function(lv){
+  baseContourGroup.addLayer(segLayer(CORE.marching(CORE.BASE, lv),
+    { color: "#d7ecff", weight: 1, opacity: 0.75 }));
+});
+baseContourGroup.addTo(map);
+
+// --- zone loading / rendering ---
+function loadZone(id){
+  if (zones[id] && zones[id].grid) return Promise.resolve(zones[id]);
+  if (zones[id] && zones[id].loading) return zones[id].loading;
+  zones[id] = zones[id] || {};
+  zones[id].loading = new Promise(function(res, rej){
+    var sc = document.createElement("script");
+    sc.src = "zone-" + id + ".js";
+    sc.onload = function(){
+      var grid = CORE.addZoneFieldMethods(CORE.makeZoneGrid(window.ZONE_DATA[id]));
+      zones[id].grid = grid;
+      res(zones[id]);
+    };
+    sc.onerror = rej;
+    document.head.appendChild(sc);
+  });
+  return zones[id].loading;
+}
+function weakBands(z){
+  var out = [];
+  var b = (zoneMeta[z.id] && zoneMeta[z.id].bands) || {};
+  if (b.rmse_0_2 !== null && b.rmse_0_2 !== undefined && b.rmse_0_2 >= 2) out.push([0, 2]);
+  if (b.rmse_2_5 !== null && b.rmse_2_5 !== undefined && b.rmse_2_5 >= 2) out.push([2, 5]);
+  if (b.rmse_5_10 !== null && b.rmse_5_10 !== undefined && b.rmse_5_10 >= 2) out.push([5, 10]);
+  return out;
+}
+function renderZoneCanvas(z){
+  var cv = document.createElement("canvas"); cv.width = z.cols; cv.height = z.rows;
+  var ctx = cv.getContext("2d");
+  var img = ctx.createImageData(z.cols, z.rows);
+  var weak = weakBands(z);
+  for (var r = 0; r < z.rows; r++) for (var c = 0; c < z.cols; c++){
+    var raw = z.depthAt(r, c); if (raw === null) continue;
+    var d = z.medianAt(r, c); if (d === null) d = raw;
+    var col = CORE.colorForDepth(CORE.displayDepth(d)); var i = (r * z.cols + c) * 4;
+    img.data[i] = col[0]; img.data[i + 1] = col[1]; img.data[i + 2] = col[2]; img.data[i + 3] = 240;
+    if (confOn) for (var w = 0; w < weak.length; w++)
+      if (raw >= weak[w][0] && raw < weak[w][1] && (r + c) % 2 === 0){
+        img.data[i] = 20; img.data[i + 1] = 20; img.data[i + 2] = 20;
+      }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv.toDataURL();
+}
+function zoneBounds(z){ return [[z.bounds[0], z.bounds[1]], [z.bounds[2], z.bounds[3]]]; }
+function getZoneCanvas(z){
+  var st = zones[z.id];
+  if (!st.canvas){
+    st.canvas = L.imageOverlay(renderZoneCanvas(z), zoneBounds(z),
+      { opacity: 0.95, interactive: false });
+  }
+  return st.canvas;
+}
+function getContourGroup(z, tier){
+  var st = zones[z.id];
+  st.contourGroups = st.contourGroups || {};
+  if (!st.contourGroups[tier]){
+    var g = L.layerGroup();
+    CORE.levelsForTier(tier).forEach(function(lv){
+      g.addLayer(segLayer(CORE.marching(z, lv),
+        { color: "#ffffff", weight: (lv === 5 || lv === 10) ? 1.4 : 0.7, opacity: 0.85 }));
+    });
+    st.contourGroups[tier] = g;
+  }
+  return st.contourGroups[tier];
+}
+function getDistGroup(z, tier){
+  var st = zones[z.id];
+  st.distGroups = st.distGroups || {};
+  if (!st.distGroups[tier]){
+    var g = L.layerGroup();
+    CORE.distLevelsForTier(tier).forEach(function(lv){
+      var segs = CORE.marchingField(z, function(r, c){ return z.distAt(r, c); }, lv);
+      g.addLayer(segLayer(segs, { color: "#33506e", weight: 1, opacity: 0.8, dashArray: "2 4" }));
+    });
+    st.distGroups[tier] = g;
+  }
+  return st.distGroups[tier];
+}
+function getSlopeLayer(z){
+  var st = zones[z.id];
+  if (!st.slope){
+    var cv = document.createElement("canvas"); cv.width = z.cols; cv.height = z.rows;
+    var ctx = cv.getContext("2d");
+    var img = ctx.createImageData(z.cols, z.rows);
+    for (var r = 0; r < z.rows; r++) for (var c = 0; c < z.cols; c++){
+      var g = z.gradientAt(r, c);
+      if (g !== null && g >= 0.5){
+        var i = (r * z.cols + c) * 4;
+        img.data[i] = 230; img.data[i + 1] = 60; img.data[i + 2] = 0; img.data[i + 3] = 140;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    st.slope = L.imageOverlay(cv.toDataURL(), zoneBounds(z), { opacity: 0.9, interactive: false });
+  }
+  return st.slope;
+}
+function getPointLayer(z){
+  var st = zones[z.id];
+  if (!st.points){
+    st.points = L.layerGroup();
+    z.points.forEach(function(p){
+      st.points.addLayer(L.circleMarker([p[1], p[0]],
+        { radius: 2.5, color: "#c62828", weight: 1, fillColor: "#ef5350", fillOpacity: 0.8 }));
+    });
+  }
+  return st.points;
+}
+
+// --- layer management ---
+var shown = [];  // layers currently added for the active zone
+function clearShown(){
+  shown.forEach(function(l){ map.removeLayer(l); });
+  shown = [];
+}
+function applyLayers(){
+  clearShown();
+  var z = activeZoneId && zones[activeZoneId] && zones[activeZoneId].grid;
+  if (baseContourGroup) map.removeLayer(baseContourGroup);
+  if (!z){
+    if (contourOn) baseContourGroup.addTo(map);
+    return;
+  }
+  var zc = getZoneCanvas(z); shown.push(zc); zc.addTo(map);
+  if (contourOn){ var cg = getContourGroup(z, curTier); shown.push(cg); cg.addTo(map); }
+  if (distOn){ var dg = getDistGroup(z, curTier); shown.push(dg); dg.addTo(map); }
+  if (pointsOn){ var pl = getPointLayer(z); shown.push(pl); pl.addTo(map); }
+  if (slopeOn && curTier === "detail"){ var sl = getSlopeLayer(z); shown.push(sl); sl.addTo(map); }
+}
+function zoneAtCenter(){
+  if (map.getZoom() < 13) return null;
+  var ctr = map.getCenter();
+  for (var i = 0; i < CORE.ZONE_MANIFEST.zones.length; i++){
+    var m = CORE.ZONE_MANIFEST.zones[i];
+    if (ctr.lng >= m.bounds[1] && ctr.lng <= m.bounds[3] &&
+        ctr.lat >= m.bounds[0] && ctr.lat <= m.bounds[2]) return m.id;
+  }
+  return null;
+}
+
+// --- labels ---
+var labelGroup = L.layerGroup().addTo(map);
+function rebuildLabels(){
+  labelGroup.clearLayers();
+  var b = map.getBounds();
+  var w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
+  var z = activeZoneId && zones[activeZoneId] && zones[activeZoneId].grid;
+  var labels = [];
+  if (z){
+    var spacing = curTier === "wide" ? 60 : curTier === "mid" ? 75 : 90;
+    var cap = curTier === "wide" ? 14 : curTier === "mid" ? 36 : 50;
+    labels = CORE.sampleLabels(z, spacing, CORE.cellPxAtZoom(z, map.getZoom()), cap, w, s, e, n);
+    labels.forEach(function(L0){
+      var txt = (curTier === "detail" ? L0.depth.toFixed(1) : Math.round(L0.depth)) + "m";
+      labelGroup.addLayer(L.marker([L0.lat, L0.lon],
+        { interactive: false, icon: L.divIcon({ className: "depth-label",
+          html: "<span>" + txt + "</span>", iconSize: null }) }));
+    });
+  } else if (map.getZoom() >= 11){
+    labels = CORE.sampleLabels(CORE.BASE, 110, CORE.cellPxAtZoom(CORE.BASE, map.getZoom()),
+      25, w, s, e, n);
+    labels.forEach(function(L0){
+      labelGroup.addLayer(L.marker([L0.lat, L0.lon],
+        { interactive: false, icon: L.divIcon({ className: "depth-label base",
+          html: "<span>" + Math.round(L0.depth) + "m</span>", iconSize: null }) }));
+    });
+  }
+}
+var labelTimer = null;
+function scheduleLabels(){
+  if (labelTimer) clearTimeout(labelTimer);
+  labelTimer = setTimeout(rebuildLabels, 150);
+}
+function onViewChanged(){
+  var zid = zoneAtCenter();
+  var tier = CORE.tierForZoom(map.getZoom());
+  var tierChanged = tier !== curTier;
+  curTier = tier;
+  if (zid !== activeZoneId){
+    activeZoneId = zid;
+    if (zid){
+      flashHint(zoneMeta[zid].name + " 詳細ゾーン（衛星推定）を表示中");
+      loadZone(zid).then(function(){ applyLayers(); scheduleLabels(); });
+    }
+    applyLayers();
+  } else if (tierChanged){
+    applyLayers();
+  }
+  scheduleLabels();
+}
+map.on("zoomstart", function(){ document.getElementById("map").classList.add("zooming"); });
+map.on("zoomend moveend", function(){
+  document.getElementById("map").classList.remove("zooming");
+  onViewChanged();
+});
+
+// --- hint ---
+var hintTimer = null;
+function flashHint(msg){
+  var h = document.getElementById("hint");
+  h.textContent = msg; h.style.opacity = 1;
+  if (hintTimer) clearTimeout(hintTimer);
+  hintTimer = setTimeout(function(){ h.style.opacity = 0; }, 6000);
+}
+setTimeout(function(){ document.getElementById("hint").style.opacity = 0; }, 6000);
+
+// --- tap card ---
+var card = document.getElementById("card");
+function showCard(depthHtml, distTxt, confTxt){
+  document.getElementById("cardDepth").innerHTML = depthHtml;
+  document.getElementById("cardDist").textContent = distTxt || "";
+  document.getElementById("cardConf").textContent = confTxt || "";
+  card.style.display = "block";
+}
+document.getElementById("cardClose").onclick = function(){ card.style.display = "none"; };
+function reliabilityText(z, depth){
+  var m = zoneMeta[z.id];
+  var txt = "検証RMSE " + m.rmse.toFixed(2) + " m（独立検証 n=" + m.n + "）";
+  var weak = weakBands(z).filter(function(wd){ return depth >= wd[0] && depth < wd[1]; });
+  if (weak.length) txt += " ／ この水深帯は精度が低めです";
+  return txt;
+}
+map.on("click", function(ev){
+  var lat = ev.latlng.lat, lon = ev.latlng.lng;
+  for (var i = 0; i < CORE.ZONE_MANIFEST.zones.length; i++){
+    var m = CORE.ZONE_MANIFEST.zones[i];
+    if (lon >= m.bounds[1] && lon <= m.bounds[3] && lat >= m.bounds[0] && lat <= m.bounds[2]){
+      (function(meta){
+        loadZone(meta.id).then(function(){
+          var z = zones[meta.id].grid;
+          var cell = z.cellAt(lon, lat);
+          if (cell){
+            var d = CORE.displayDepth(cell.depth);
+            showCard("水深（衛星推定） " + d.toFixed(1) + " m",
+              meta.name + (cell.dist !== null ? " ／ 岸から約 " + cell.dist + " m" : ""),
+              reliabilityText(z, cell.depth));
+          } else {
+            showBaseOrNone(lat, lon);
+          }
+        });
+      })(m);
+      return;
+    }
+  }
+  showBaseOrNone(lat, lon);
+});
+function showBaseOrNone(lat, lon){
+  var cell = CORE.BASE.cellAt(lon, lat);
+  if (cell){
+    showCard("水深（広域データ） 約 " + cell.depth + " m",
+      "GMRT/GEBCO系・約200m格子", "詳細ゾーン外のため粗い推定です");
+  } else {
+    var inside = lat >= REGION_BOUNDS[0][0] && lat <= REGION_BOUNDS[1][0] &&
+                 lon >= REGION_BOUNDS[0][1] && lon <= REGION_BOUNDS[1][1];
+    showCard("データ未取得",
+      inside ? "この地点の水深データはありません（陸地・港湾・推定範囲外）" : "対象範囲外です", "");
+  }
+}
+
+// --- cross-section (long-press, zone mode) ---
+var profPts = [];
+var profMarkers = [];
+map.on("contextmenu", function(ev){
+  var z = activeZoneId && zones[activeZoneId] && zones[activeZoneId].grid;
+  if (!z){
+    flashHint("断面は詳細ゾーン（舞鶴・小浜・若狭和田）内で使えます");
+    return;
+  }
+  var p = [ev.latlng.lat, ev.latlng.lng];
+  if (profPts.length === 1 && CORE.distM(profPts[0], p) < 20){
+    flashHint("断面の2点目は、1点目から20m以上離れた場所を長押ししてください");
+    return;
+  }
+  profPts.push(p);
+  var mk = L.circleMarker(ev.latlng, { radius: 5, color: "#ff5722", fillColor: "#ff5722", fillOpacity: 0.9 }).addTo(map);
+  profMarkers.push(mk);
+  if (profPts.length === 2){
+    drawProfile(z, profPts[0], profPts[1]);
+    profPts = [];
+    profMarkers.forEach(function(x){ map.removeLayer(x); });
+    profMarkers = [];
+  } else {
+    flashHint("断面：もう1点を長押ししてください");
+  }
+});
+function drawProfile(z, a, b){
+  var prof = CORE.sampleProfile(z, a, b, 10);
+  var cv = document.getElementById("profileCv");
+  var ctx = cv.getContext("2d");
+  var W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  var maxD = 2;
+  prof.pts.forEach(function(p){ if (p.depth !== null) maxD = Math.max(maxD, p.depth); });
+  maxD = Math.ceil(maxD * 1.15);
+  ctx.strokeStyle = "#ccc";
+  for (var g = 0; g <= maxD; g += Math.max(1, Math.floor(maxD / 5))){
+    var y = 12 + (H - 40) * g / maxD;
+    ctx.beginPath(); ctx.moveTo(34, y); ctx.lineTo(W - 6, y); ctx.stroke();
+    ctx.fillStyle = "#666"; ctx.font = "10px sans-serif"; ctx.fillText(g + "m", 4, y + 3);
+  }
+  ctx.beginPath();
+  var started = false, steep = null, prev = null;
+  prof.pts.forEach(function(p){
+    var x = 34 + (W - 44) * (prof.length ? p.s / prof.length : 0);
+    if (p.depth === null){ started = false; prev = null; return; }
+    var yy = 12 + (H - 40) * p.depth / maxD;
+    if (!started){ ctx.moveTo(x, yy); started = true; }
+    else ctx.lineTo(x, yy);
+    if (prev && p.s - prev.s > 0){
+      var slope = Math.abs(p.depth - prev.depth) / (p.s - prev.s) * 30;
+      if (!steep || slope > steep.v) steep = { v: slope, s: p.s, dd: Math.abs(p.depth - prev.depth) };
+    }
+    prev = p;
+  });
+  ctx.strokeStyle = "#08519c"; ctx.lineWidth = 2; ctx.stroke();
+  var note = "断面長 約 " + Math.round(prof.length) + " m（衛星推定・断面は詳細ゾーン内のみ）";
+  if (steep && steep.dd >= 1.0)
+    note += " ／ かけ上がり：始点から約 " + Math.round(steep.s) + " m付近（30mで約 " + steep.v.toFixed(1) + " mの変化）";
+  document.getElementById("profileNote").textContent = note;
+  document.getElementById("profile").style.display = "block";
+}
+document.getElementById("profileClose").onclick = function(){
+  document.getElementById("profile").style.display = "none";
+};
+
+// --- panel / toggles / zone buttons ---
+var panel = document.getElementById("layers");
+document.getElementById("panelBtn").onclick = function(){
+  panel.style.display = panel.style.display === "block" ? "none" : "block";
+};
+function bindToggle(id, fn){
+  document.getElementById(id).addEventListener("change", function(ev){ fn(ev.target.checked); });
+}
+bindToggle("lyContour", function(v){ contourOn = v; applyLayers(); });
+bindToggle("lyDist", function(v){ distOn = v; applyLayers(); });
+bindToggle("lyPoints", function(v){ pointsOn = v; applyLayers(); });
+bindToggle("lySlope", function(v){ slopeOn = v; applyLayers(); });
+bindToggle("lyConf", function(v){
+  confOn = v;
+  var st = activeZoneId && zones[activeZoneId];
+  if (st) st.canvas = null;  // force re-render with stipple on/off
+  applyLayers();
+});
+var zb = document.getElementById("zoneBtns");
+CORE.ZONE_MANIFEST.zones.forEach(function(m){
+  var btn = document.createElement("button");
+  btn.className = "zbtn"; btn.textContent = m.name;
+  btn.onclick = function(){
+    panel.style.display = "none";
+    map.flyToBounds([[m.bounds[0], m.bounds[1]], [m.bounds[2], m.bounds[3]]]);
+  };
+  zb.appendChild(btn);
+});
+document.getElementById("backBtn").onclick = function(){ map.flyToBounds(REGION_BOUNDS); };
+
+// --- info modal ---
+function buildModal(){
+  var rows = CORE.ZONE_MANIFEST.zones.map(function(m){
+    return "<tr><td>" + m.name + "</td><td>" + m.rmse.toFixed(2) + " m</td><td>" + m.n + "</td></tr>";
+  }).join("");
+  var failed = CORE.ZONE_MANIFEST.failed.map(function(m){
+    return "<tr><td>" + m.name + "</td><td>" + (m.rmse !== null ? m.rmse.toFixed(2) + " m" : "検証点不足") + "</td></tr>";
+  }).join("");
+  document.getElementById("modalBody").innerHTML =
+    "<h3 style='margin:4px 0'>NIGHT DEPTH（試験版）について</h3>" +
+    "<p>岸釣り向けの水深マップです。2種類のデータを重ねています。</p>" +
+    "<p><b>詳細ゾーン（衛星推定）</b>：Sentinel-2衛星画像とICESat-2（ATL24）の実測光子で較正した水深推定（10m格子、岸から300m以内、0〜10m）。ICESat-2の軌跡で独立検証を行い、合格した海域だけを表示しています。</p>" +
+    "<table border='1' cellspacing='0' cellpadding='4'><tr><th>詳細ゾーン</th><th>検証RMSE</th><th>検証点数</th></tr>" + rows + "</table>" +
+    "<p><b>広域データ</b>：GMRT（GEBCO系の海底地形データ）を約200m格子に整形したもの。詳細ゾーン外と沖合の表示に使います。精度は詳細ゾーンより粗くなります。</p>" +
+    "<p><b>詳細ゾーンに入らなかった海域</b>（独立検証で合格基準RMSE 2m以下を満たさなかったため、広域データのみ表示）：</p>" +
+    "<table border='1' cellspacing='0' cellpadding='4'><tr><th>海域</th><th>検証RMSE</th></tr>" + failed + "</table>" +
+    "<p>表示について：色は見やすさのため周辺セルの中央値で描いていますが、数字・タップ・等深線は元の推定値そのものです。ズームで精度が上がることはありません。</p>" +
+    "<p>注意：本データは衛星推定を含み、<b>航海・安全判断には使用できません</b>。水深は海面基準の推定値で、潮位により実際とは異なります。データ出典：Sentinel-2（Copernicus）、ICESat-2 ATL24（NASA/SlideRule）、GMRT/GEBCO。</p>";
+}
+buildModal();
+document.getElementById("infoBtn").onclick = function(){
+  document.getElementById("modal").style.display = "block";
+};
+document.getElementById("modalClose").onclick = function(){
+  document.getElementById("modal").style.display = "none";
+};
+applyLayers();
+scheduleLabels();
+</script>
+</body>
+</html>
