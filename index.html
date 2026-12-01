@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NIGHT DEPTH SHORE V0.1 - 若狭和田</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { margin:0; padding:0; height:100%; font-family: sans-serif; }
+  #map { position:absolute; inset:0; }
+  #hdr { position:absolute; top:0; left:0; right:0; z-index:1000; background:rgba(8,38,63,.92); color:#fff;
+         padding:8px 12px; display:flex; align-items:center; gap:8px; }
+  #hdr .t { font-size:16px; font-weight:700; }
+  #hdr .s { font-size:11px; opacity:.85; }
+  #hdr .badge { margin-left:auto; background:#c0392b; color:#fff; font-size:11px; font-weight:700;
+                padding:3px 8px; border-radius:10px; white-space:nowrap; }
+  #hdr button { background:#fff; color:#08263f; border:0; border-radius:6px; font-size:13px;
+                padding:6px 10px; font-weight:700; }
+  #hint { position:absolute; top:52px; left:0; right:0; z-index:999; text-align:center;
+          font-size:12px; color:#fff; background:rgba(0,0,0,.45); padding:3px 0; }
+  #layers { position:absolute; top:86px; right:10px; z-index:1000; background:rgba(255,255,255,.95);
+            border-radius:8px; padding:8px 10px; font-size:13px; box-shadow:0 1px 5px rgba(0,0,0,.4); }
+  #layers label { display:block; margin:3px 0; }
+  #card { position:absolute; left:10px; right:10px; bottom:10px; z-index:1000; background:#fff;
+          border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.45); padding:10px 14px; display:none; }
+  #card .depth { font-size:30px; font-weight:800; color:#0b5394; }
+  #card .row { font-size:13px; margin-top:2px; }
+  #card .low { color:#b03a2e; font-weight:700; }
+  #card .close { float:right; border:0; background:#eee; border-radius:6px; font-size:14px; padding:4px 9px; }
+  #prof { position:absolute; left:10px; right:10px; bottom:10px; z-index:1001; background:#fff;
+          border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.45); padding:10px 12px; display:none; }
+  #prof .ttl { font-size:14px; font-weight:700; }
+  #prof canvas { width:100%; height:150px; display:block; }
+  #prof button { border:0; background:#eee; border-radius:6px; font-size:13px; padding:5px 10px; }
+  #modal { position:absolute; inset:0; z-index:2000; background:rgba(0,0,0,.55); display:none; }
+  #modal .box { background:#fff; margin:40px 14px; border-radius:12px; padding:16px; max-height:80%;
+                overflow:auto; font-size:13px; line-height:1.65; }
+  #modal h3 { margin:6px 0; font-size:15px; }
+  #legend { position:absolute; left:10px; bottom:10px; z-index:999; background:rgba(255,255,255,.92);
+            border-radius:8px; padding:6px 9px; font-size:11px; line-height:1.5; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="hdr">
+  <div>
+    <div class="t">NIGHT DEPTH SHORE V0.1</div>
+    <div class="s">若狭和田ビーチ（高浜町）・岸釣り用水深マップ</div>
+  </div>
+  <span class="badge">衛星推定・航海利用不可</span>
+  <button id="infoBtn">情報</button>
+</div>
+<div id="hint">タップ：水深表示 ／ 長押し2点：海底断面図</div>
+<div id="layers">
+  <label><input type="checkbox" id="lyContour" checked> 等深線</label>
+  <label><input type="checkbox" id="lyDist" checked> 岸からの距離線</label>
+  <label><input type="checkbox" id="lyPoints" checked> 実測点（ICESat-2）</label>
+  <label><input type="checkbox" id="lySlope" checked> かけ上がり</label>
+  <label><input type="checkbox" id="lyConf" checked> 信頼度（点模様）</label>
+</div>
+<div id="legend">
+  <span class="sw" style="background:#ffffbe"></span>0m
+  <span class="sw" style="background:#bedef6"></span>2m
+  <span class="sw" style="background:#74b6ec"></span>5m
+  <span class="sw" style="background:#1a60c6"></span>10m<br>
+  点模様＝信頼度が低い水深帯（5〜10m）
+</div>
+<div id="card">
+  <button class="close" id="cardClose">×</button>
+  <div class="depth" id="cardDepth">-</div>
+  <div class="row" id="cardDist"></div>
+  <div class="row" id="cardConf"></div>
+  <div class="row" id="cardMeas"></div>
+</div>
+<div id="prof">
+  <span class="ttl">海底断面図</span>
+  <button id="profClear" style="float:right">断面を消す</button>
+  <canvas id="profCanvas" width="720" height="300"></canvas>
+  <div class="row" id="profInfo" style="font-size:13px"></div>
+</div>
+<div id="modal"><div class="box" id="modalBox"></div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data-depth-1.js"></script>
+<script src="data-depth-2.js"></script>
+<script src="data-dist-1.js"></script>
+<script src="data-dist-2.js"></script>
+<script id="core">
+"use strict";
+// ===== NIGHT DEPTH CORE: pure logic (Node-testable, no DOM / Leaflet) =====
+var DEPTH_CORE = (function(){
+  var META = {"version": "V0.1", "area": "若狭和田ビーチ（高浜町）", "rows": 225, "cols": 320, "lon0": 135.559999, "lat0": 35.505206, "dlon": 0.00011026332288396116, "dlat": 9.01607142857078e-05, "validCells": 17804, "scene": "S2C_53SNV_20260805_0_L2A", "imageDate": "2026-08-05", "model": {"slope": 104.41, "intercept": -100.434, "form": "depth = slope*ln(B02)/ln(B03) + intercept"}, "validation": {"n": 137, "mae_m": 0.87, "rmse_m": 1.272, "max_abs_err_m": 5.465, "bias_m": -0.32, "rmse_0_2m": 0.861, "rmse_2_5m": 0.632, "rmse_5_10m": 2.867}, "calibrationN": 134, "coverage": 0.998};
+  var SENT_D = -9999, SENT_T = 65535;
+  function b64ToBytes(b64){
+    var bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+  var DEPTH = new Int16Array(b64ToBytes(window.DEPTH_B64).buffer, 0, META.rows * META.cols);
+  var DIST = new Uint16Array(b64ToBytes(window.DIST_B64).buffer, 0, META.rows * META.cols);
+  function idx(r, c){ return r * META.cols + c; }
+  function inGrid(r, c){ return r >= 0 && c >= 0 && r < META.rows && c < META.cols; }
+  function validAt(r, c){ return inGrid(r, c) && DEPTH[idx(r, c)] !== SENT_D; }
+  function depthAt(r, c){ return validAt(r, c) ? DEPTH[idx(r, c)] / 10 : null; }
+  function distAt(r, c){
+    if (!validAt(r, c) || DIST[idx(r, c)] === SENT_T) return null;
+    return DIST[idx(r, c)];
+  }
+  function lonOfCol(c){ return META.lon0 + c * META.dlon; }
+  function latOfRow(r){ return META.lat0 - r * META.dlat; }
+  function cellAt(lon, lat){
+    var c = Math.round((lon - META.lon0) / META.dlon);
+    var r = Math.round((META.lat0 - lat) / META.dlat);
+    if (!inGrid(r, c)) return null;
+    return { row: r, col: c, depth: depthAt(r, c), shoreDist: distAt(r, c) };
+  }
+  // --- UTM zone 53N forward / inverse (same formulae as the survey cog.py) ---
+  function utm53(lon, lat){
+    var a = 6378137.0, f = 1 / 298.257223563;
+    var e2 = f * (2 - f), ep2 = e2 / (1 - e2), k0 = 0.9996, lon0 = 135.0 * Math.PI / 180;
+    var latr = lat * Math.PI / 180, lonr = lon * Math.PI / 180;
+    var N = a / Math.sqrt(1 - e2 * Math.pow(Math.sin(latr), 2));
+    var T = Math.pow(Math.tan(latr), 2);
+    var C = ep2 * Math.pow(Math.cos(latr), 2);
+    var A = (lonr - lon0) * Math.cos(latr);
+    var M = a * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * Math.pow(e2, 3) / 256) * latr
+      - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 * e2 / 1024) * Math.sin(2 * latr)
+      + (15 * e2 * e2 / 256 + 45 * e2 * e2 / 1024) * Math.sin(4 * latr)
+      - (35 * Math.pow(e2, 3) / 3072) * Math.sin(6 * latr));
+    var x = k0 * N * (A + (1 - T + C) * Math.pow(A, 3) / 6
+      + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * Math.pow(A, 5) / 120) + 500000.0;
+    var y = k0 * (M + N * Math.tan(latr) * (A * A / 2
+      + (5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4) / 24
+      + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * Math.pow(A, 6) / 720));
+    return [x, y];
+  }
+  function utm53ToLonLat(x, y){
+    var a = 6378137.0, f = 1 / 298.257223563;
+    var e2 = f * (2 - f), ep2 = e2 / (1 - e2), k0 = 0.9996, lon0 = 135.0 * Math.PI / 180;
+    var M = y / k0;
+    var mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * Math.pow(e2, 3) / 256));
+    var e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+    var J1 = 3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32, J2 = 21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32;
+    var J3 = 151 * Math.pow(e1, 3) / 96, J4 = 1097 * Math.pow(e1, 4) / 512;
+    var fp = mu + J1 * Math.sin(2 * mu) + J2 * Math.sin(4 * mu) + J3 * Math.sin(6 * mu) + J4 * Math.sin(8 * mu);
+    var C1 = ep2 * Math.pow(Math.cos(fp), 2), T1 = Math.pow(Math.tan(fp), 2);
+    var N1 = a / Math.sqrt(1 - e2 * Math.pow(Math.sin(fp), 2));
+    var R1 = a * (1 - e2) / Math.pow(1 - e2 * Math.pow(Math.sin(fp), 2), 1.5);
+    var D = (x - 500000.0) / (N1 * k0);
+    var lat = fp - (N1 * Math.tan(fp) / R1) * (D * D / 2
+      - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * Math.pow(D, 4) / 24
+      + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
+    var lon = lon0 + (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6
+      + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / Math.cos(fp);
+    return [lon * 180 / Math.PI, lat * 180 / Math.PI];
+  }
+  function distM(a, b){
+    var p = utm53(a[0], a[1]), q = utm53(b[0], b[1]);
+    return Math.hypot(p[0] - q[0], p[1] - q[1]);
+  }
+  function sampleProfile(a, b, stepM){
+    var pa = utm53(a[0], a[1]), pb = utm53(b[0], b[1]);
+    var L = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+    var n = Math.max(1, Math.ceil(L / stepM));
+    var samples = [];
+    for (var i = 0; i <= n; i++){
+      var t = i / n;
+      var ll = utm53ToLonLat(pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1]));
+      var cell = cellAt(ll[0], ll[1]);
+      samples.push({ s: t * L, lon: ll[0], lat: ll[1],
+                     depth: cell ? cell.depth : null,
+                     shoreDist: cell ? cell.shoreDist : null });
+    }
+    return { length: L, samples: samples };
+  }
+  // --- marching squares on a scalar field; get(r,c) -> number or NaN ---
+  function marching(get, level){
+    var segs = [];
+    function pt(rr, cc){ return [lonOfCol(cc), latOfRow(rr)]; }
+    for (var r = 0; r < META.rows - 1; r++){
+      for (var c = 0; c < META.cols - 1; c++){
+        var v = [get(r, c), get(r, c + 1), get(r + 1, c + 1), get(r + 1, c)]; // TL TR BR BL
+        if (v.some(function(x){ return x === null || isNaN(x); })) continue;
+        var code = 0;
+        for (var k = 0; k < 4; k++) if (v[k] >= level) code |= (1 << k);
+        if (code === 0 || code === 15) continue;
+        var P = [[c, r], [c + 1, r], [c + 1, r + 1], [c, r + 1]]; // TL TR BR BL in (col,row)
+        function interp(p, q, vp, vq){
+          var t = (vq === vp) ? 0.5 : (level - vp) / (vq - vp);
+          return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+        }
+        var E = [interp(P[0], P[1], v[0], v[1]),   // top
+                 interp(P[1], P[2], v[1], v[2]),   // right
+                 interp(P[3], P[2], v[3], v[2]),   // bottom
+                 interp(P[0], P[3], v[0], v[3])];  // left
+        var table = {1: [[0, 3]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]],
+                     5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]], 8: [[3, 2]],
+                     9: [[0, 2]], 10: [[3, 2], [0, 1]], 11: [[1, 2]], 12: [[3, 1]],
+                     13: [[0, 1]], 14: [[0, 3]]};
+        var pairs = table[code] || [];
+        for (var s = 0; s < pairs.length; s++){
+          var e1 = E[pairs[s][0]], e2 = E[pairs[s][1]];
+          segs.push([pt(e1[1], e1[0]), pt(e2[1], e2[0])]);
+        }
+      }
+    }
+    return segs;
+  }
+  function marchingDepth(level){
+    return marching(function(r, c){ return depthAt(r, c); }, level);
+  }
+  function marchingDist(level){
+    return marching(function(r, c){ return distAt(r, c); }, level);
+  }
+  // 3x3 mean-smoothed field: per-pixel SDB noise (median |step| 0.25 m)
+  // would make a raw gradient useless as a kakeagari indicator.
+  var SMOOTH = new Float32Array(META.rows * META.cols).fill(NaN);
+  for (var sr = 0; sr < META.rows; sr++){
+    for (var sc = 0; sc < META.cols; sc++){
+      if (!validAt(sr, sc)) continue;
+      var sum = 0, cnt = 0;
+      for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++){
+        var d = depthAt(sr + dr, sc + dc);
+        if (d !== null){ sum += d; cnt++; }
+      }
+      SMOOTH[idx(sr, sc)] = sum / cnt;
+    }
+  }
+  function gradientAt(r, c){
+    if (!validAt(r, c)) return null;
+    var s0 = SMOOTH[idx(r, c)], g = 0, ok = false;
+    var nb = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]];
+    for (var i = 0; i < 4; i++){
+      if (!inGrid(nb[i][0], nb[i][1])) continue;
+      var s = SMOOTH[idx(nb[i][0], nb[i][1])];
+      if (!isNaN(s)){ g = Math.max(g, Math.abs(s - s0)); ok = true; }
+    }
+    return ok ? g : null; // metres per 10 m cell, on the smoothed field
+  }
+  var STOPS = [[0, [255, 255, 190]], [2, [190, 222, 246]], [5, [116, 182, 236]], [10, [26, 96, 198]]];
+  function colorForDepth(d){
+    if (d === null || d === undefined || isNaN(d)) return null;
+    var x = Math.max(0, Math.min(10, d));
+    for (var i = 1; i < STOPS.length; i++){
+      if (x <= STOPS[i][0]){
+        var t = (x - STOPS[i - 1][0]) / (STOPS[i][0] - STOPS[i - 1][0]);
+        var a = STOPS[i - 1][1], b = STOPS[i][1];
+        return [Math.round(a[0] + t * (b[0] - a[0])),
+                Math.round(a[1] + t * (b[1] - a[1])),
+                Math.round(a[2] + t * (b[2] - a[2]))];
+      }
+    }
+    return STOPS[STOPS.length - 1][1];
+  }
+  function reliability(depth){
+    if (depth === null || depth === undefined) return null;
+    if (depth > 5 && depth <= 10) return "low";       // 5-10 m band: validation RMSE 2.87 m
+    if (depth > 10) return "out-of-range";
+    return "normal";
+  }
+  // Display-only clamp: 71 near-shore cells carry slightly negative
+  // estimates (min -1.0 m, model noise at the waterline). The stored
+  // data and the model are unchanged; the display never shows < 0.
+  function displayDepth(d){
+    if (d === null || d === undefined || isNaN(d)) return null;
+    return Math.max(0, d);
+  }
+  return { META: META, DEPTH: DEPTH, DIST: DIST, SENT_D: SENT_D, SENT_T: SENT_T,
+           validAt: validAt, depthAt: depthAt, distAt: distAt,
+           lonOfCol: lonOfCol, latOfRow: latOfRow, cellAt: cellAt,
+           utm53: utm53, utm53ToLonLat: utm53ToLonLat, distM: distM,
+           sampleProfile: sampleProfile, marchingDepth: marchingDepth,
+           marchingDist: marchingDist, gradientAt: gradientAt,
+           colorForDepth: colorForDepth, reliability: reliability,
+           displayDepth: displayDepth };
+})();
+if (typeof window !== "undefined") window.DEPTH_CORE = DEPTH_CORE;
+</script>
+
+<script id="ui">
+"use strict";
+// ===== NIGHT DEPTH UI (Leaflet) =====
+var CORE = window.DEPTH_CORE;
+var META = CORE.META;
+var POINTS = [[135.562267, 35.490516, 0.61, 4.0], [135.562256, 35.490605, 0.53, 6.0], [135.562253, 35.490631, 0.62, 8.0], [135.562253, 35.490637, 0.62, 9.0], [135.562251, 35.49065, 0.58, 11.0], [135.562251, 35.49065, 0.77, 11.0], [135.562248, 35.490676, 0.88, 14.0], [135.562244, 35.490714, 0.81, 18.0], [135.562241, 35.490733, 0.98, 20.0], [135.562221, 35.490906, 1.59, 39.0], [135.562219, 35.490925, 1.43, 41.0], [135.562209, 35.491008, 1.39, 50.0], [135.562199, 35.491091, 1.76, 60.0], [135.562193, 35.491142, 1.89, 65.0], [135.56218, 35.491257, 2.13, 78.0], [135.562178, 35.491276, 2.08, 80.0], [135.562167, 35.491365, 2.18, 90.0], [135.562155, 35.491466, 2.61, 102.0], [135.562136, 35.491625, 3.44, 119.0], [135.562131, 35.49167, 2.8, 124.0], [135.562115, 35.491803, 3.39, 139.0], [135.562115, 35.491803, 3.53, 139.0], [135.562114, 35.491816, 3.44, 140.0], [135.562106, 35.49188, 3.77, 148.0], [135.562074, 35.492147, 4.36, 177.0], [135.562069, 35.492192, 4.81, 182.0], [135.562068, 35.492198, 4.7, 183.0], [135.562063, 35.492243, 4.64, 188.0], [135.561835, 35.494178, 10.86, 404.0], [135.561832, 35.49421, 10.63, 407.0], [135.561824, 35.494274, 10.56, 414.0], [135.561769, 35.494744, 10.31, 467.0], [135.561762, 35.494802, 10.21, 473.0], [135.561759, 35.494827, 10.3, 476.0], [135.563213, 35.490441, 0.72, 28.0], [135.56321, 35.49046, 0.68, 28.0], [135.563209, 35.490467, 0.77, 28.0], [135.563209, 35.490467, 0.87, 28.0], [135.563206, 35.490492, 0.86, 29.0], [135.563204, 35.490512, 0.81, 30.0], [135.563202, 35.490525, 0.89, 30.0], [135.563198, 35.490557, 0.65, 32.0], [135.563197, 35.490563, 0.75, 33.0], [135.563196, 35.490569, 0.69, 33.0], [135.563196, 35.490569, 0.74, 33.0], [135.563196, 35.490569, 0.98, 33.0], [135.563196, 35.490576, 0.82, 34.0], [135.563196, 35.490576, 0.67, 34.0], [135.563194, 35.490589, 0.68, 34.0], [135.563193, 35.490595, 2.38, 35.0], [135.563192, 35.490601, 0.74, 35.0], [135.563192, 35.490601, 0.81, 35.0], [135.563186, 35.490653, 0.81, 38.0], [135.563186, 35.490653, 1.02, 38.0], [135.563185, 35.490659, 0.67, 38.0], [135.563185, 35.490659, 0.78, 38.0], [135.563185, 35.490659, 0.9, 38.0], [135.563185, 35.490659, 0.84, 38.0], [135.563179, 35.49071, 0.97, 40.0], [135.563179, 35.49071, 0.94, 40.0], [135.563175, 35.490742, 1.17, 42.0], [135.563174, 35.490749, 1.32, 43.0], [135.563174, 35.490749, 1.0, 43.0], [135.563172, 35.490768, 1.52, 44.0], [135.56317, 35.490781, 1.13, 45.0], [135.563169, 35.490787, 2.09, 46.0], [135.563168, 35.4908, 1.41, 46.0], [135.563167, 35.490807, 1.37, 47.0], [135.563166, 35.490813, 1.41, 47.0], [135.563166, 35.490813, 1.51, 47.0], [135.563165, 35.490819, 1.33, 48.0], [135.563163, 35.490839, 1.49, 49.0], [135.563157, 35.490883, 2.2, 53.0], [135.563157, 35.49089, 1.23, 54.0], [135.563157, 35.49089, 1.35, 54.0], [135.563153, 35.490915, 1.88, 56.0], [135.563153, 35.490922, 1.77, 56.0], [135.563152, 35.490928, 1.87, 57.0], [135.56315, 35.490941, 1.96, 58.0], [135.563143, 35.490999, 1.98, 63.0], [135.563142, 35.491005, 2.13, 64.0], [135.563133, 35.491082, 1.77, 70.0], [135.563132, 35.491088, 2.7, 71.0], [135.563129, 35.491114, 2.33, 73.0], [135.563127, 35.491133, 2.19, 75.0], [135.563127, 35.491133, 2.16, 75.0], [135.563124, 35.491159, 2.56, 77.0], [135.563115, 35.491235, 2.36, 84.0], [135.563115, 35.491235, 2.31, 84.0], [135.563113, 35.491248, 2.99, 86.0], [135.563111, 35.491267, 2.32, 87.0], [135.563104, 35.491325, 2.39, 93.0], [135.563102, 35.491344, 2.54, 95.0], [135.563102, 35.491344, 2.33, 95.0], [135.563097, 35.491388, 2.7, 99.0], [135.563096, 35.491395, 2.59, 100.0], [135.563096, 35.491401, 2.38, 100.0], [135.563096, 35.491401, 2.78, 100.0], [135.563095, 35.491408, 2.43, 101.0], [135.563095, 35.491408, 2.74, 101.0], [135.563093, 35.491427, 2.48, 103.0], [135.56309, 35.491452, 2.65, 106.0], [135.563089, 35.491459, 2.72, 106.0], [135.563087, 35.491478, 2.63, 108.0], [135.563086, 35.491484, 2.66, 109.0], [135.563085, 35.491497, 2.62, 110.0], [135.563081, 35.491529, 2.87, 113.0], [135.563081, 35.491529, 2.81, 113.0], [135.56308, 35.491535, 2.85, 114.0], [135.563077, 35.491567, 2.84, 117.0], [135.563075, 35.491586, 3.11, 119.0], [135.56307, 35.491624, 2.91, 123.0], [135.563067, 35.491656, 3.43, 127.0], [135.563064, 35.491682, 3.02, 129.0], [135.563064, 35.491682, 3.54, 129.0], [135.563054, 35.491771, 3.6, 139.0], [135.563047, 35.491828, 3.87, 145.0], [135.563046, 35.491841, 3.55, 146.0], [135.563044, 35.49186, 3.82, 148.0], [135.563043, 35.491866, 3.49, 149.0], [135.563036, 35.491924, 3.83, 155.0], [135.563034, 35.491943, 3.47, 157.0], [135.563031, 35.491968, 3.67, 160.0], [135.563027, 35.492007, 4.84, 164.0], [135.563026, 35.492019, 3.83, 165.0], [135.563016, 35.492102, 4.0, 174.0], [135.563011, 35.492147, 4.76, 179.0], [135.563009, 35.492166, 5.15, 181.0], [135.563007, 35.492185, 4.71, 183.0], [135.563005, 35.492198, 5.02, 184.0], [135.563, 35.492243, 5.07, 189.0], [135.563, 35.492249, 5.4, 190.0], [135.562998, 35.492262, 5.28, 191.0], [135.562996, 35.492281, 5.89, 193.0], [135.562986, 35.49237, 6.46, 203.0], [135.562979, 35.492428, 6.91, 209.0], [135.562979, 35.492434, 6.97, 210.0], [135.562966, 35.492536, 7.29, 221.0], [135.562966, 35.492536, 7.2, 221.0], [135.562961, 35.492581, 7.64, 226.0], [135.56296, 35.492587, 7.73, 227.0], [135.562956, 35.492626, 7.47, 231.0], [135.562956, 35.492626, 7.8, 231.0], [135.562896, 35.493125, 8.68, 286.0], [135.562892, 35.493157, 9.52, 289.0], [135.56289, 35.493176, 8.9, 291.0], [135.562884, 35.493221, 8.79, 296.0], [135.562867, 35.493368, 8.95, 312.0], [135.562851, 35.493503, 9.18, 327.0], [135.56284, 35.493599, 8.83, 338.0], [135.562827, 35.493714, 8.67, 351.0], [135.562822, 35.493752, 8.6, 355.0], [135.562817, 35.493797, 8.99, 360.0], [135.562812, 35.493848, 8.95, 365.0], [135.562784, 35.494097, 9.71, 393.0], [135.562784, 35.494104, 8.87, 394.0], [135.562782, 35.494123, 9.23, 396.0], [135.56278, 35.494142, 9.04, 398.0], [135.562761, 35.494308, 8.82, 416.0], [135.562752, 35.494397, 8.85, 426.0], [135.562751, 35.494403, 8.95, 427.0], [135.562749, 35.494416, 9.18, 428.0], [135.562723, 35.494657, 9.3, 455.0], [135.562716, 35.494721, 9.17, 462.0], [135.562679, 35.495044, 9.5, 498.0], [135.562668, 35.495132, 9.85, 508.0], [135.562658, 35.495214, 10.14, 517.0], [135.562655, 35.495239, 9.67, 520.0], [135.562652, 35.495264, 10.11, 522.0], [135.56265, 35.495283, 9.54, 524.0], [135.562644, 35.495334, 9.63, 530.0], [135.562634, 35.495416, 10.1, 539.0], [135.562633, 35.495422, 9.81, 540.0], [135.562623, 35.495504, 9.92, 549.0], [135.562618, 35.495549, 9.93, 554.0], [135.562612, 35.495593, 9.99, 558.0], [135.562596, 35.495726, 10.53, 555.0], [135.56258, 35.495859, 10.19, 552.0], [135.562579, 35.495866, 10.16, 552.0], [135.56257, 35.495942, 10.34, 551.0], [135.562554, 35.496076, 10.99, 548.0], [135.56255, 35.496108, 10.54, 548.0], [135.562547, 35.496133, 10.5, 548.0], [135.562489, 35.496635, 11.63, 543.0], [135.562464, 35.496848, 12.04, 543.0], [135.562461, 35.496881, 12.09, 543.0], [135.562452, 35.496952, 12.43, 543.0], [135.562452, 35.496952, 12.33, 543.0], [135.562407, 35.497351, 13.42, 547.0], [135.562401, 35.497396, 13.29, 547.0], [135.562391, 35.497486, 14.04, 548.0], [135.562348, 35.497847, 14.59, 554.0], [135.562345, 35.497866, 14.43, 554.0], [135.562344, 35.497873, 14.27, 555.0], [135.562321, 35.498068, 14.97, 559.0], [135.562319, 35.498081, 14.66, 560.0], [135.59033, 35.491217, 1.07, 74.0], [135.590325, 35.491255, 1.11, 78.0], [135.590322, 35.491274, 1.27, 80.0], [135.590319, 35.491299, 0.89, 83.0], [135.590318, 35.491306, 1.35, 83.0], [135.590317, 35.491318, 0.99, 85.0], [135.590212, 35.492124, 4.08, 158.0], [135.59021, 35.492144, 4.13, 156.0], [135.590199, 35.492227, 4.35, 148.0], [135.590194, 35.492266, 4.51, 144.0], [135.590186, 35.492323, 2.65, 139.0], [135.590168, 35.492465, 4.49, 127.0], [135.590167, 35.492478, 4.55, 126.0], [135.590163, 35.492503, 4.66, 124.0], [135.590157, 35.492555, 2.44, 119.0], [135.590157, 35.492555, 2.81, 119.0], [135.590151, 35.4926, 2.54, 116.0], [135.590145, 35.492645, 3.98, 112.0], [135.590137, 35.492709, 2.49, 107.0], [135.590132, 35.492754, 2.67, 104.0], [135.590131, 35.492761, 2.77, 104.0], [135.590129, 35.492773, 2.31, 103.0], [135.590126, 35.492799, 2.4, 101.0], [135.59012, 35.492844, 2.35, 98.0], [135.590119, 35.492857, 2.26, 98.0], [135.584283, 35.495725, 7.49, 7.0], [135.584257, 35.495496, 7.61, 9.0], [135.584254, 35.49547, 6.8, 7.0], [135.584245, 35.495393, 7.58, 7.0], [135.584298, 35.503868, 14.67, 503.0], [135.584288, 35.503778, 14.53, 495.0], [135.584276, 35.503675, 14.71, 486.0], [135.584275, 35.503668, 14.17, 486.0], [135.584266, 35.503598, 13.94, 480.0], [135.584258, 35.503521, 14.28, 473.0], [135.583958, 35.500865, 5.5, 205.0], [135.583945, 35.500756, 5.33, 195.0], [135.583933, 35.50066, 6.51, 186.0], [135.583926, 35.500596, 5.6, 181.0], [135.583921, 35.500558, 6.28, 177.0], [135.583917, 35.500526, 6.14, 175.0], [135.583896, 35.500341, 5.33, 156.0], [135.583887, 35.500258, 4.77, 148.0], [135.583881, 35.500201, 5.62, 143.0], [135.58388, 35.500201, 4.62, 143.0], [135.58388, 35.500194, 4.38, 142.0], [135.583878, 35.500175, 5.35, 140.0], [135.583876, 35.500162, 4.9, 139.0], [135.583872, 35.500124, 5.05, 135.0], [135.583869, 35.500099, 4.56, 133.0], [135.583868, 35.500092, 4.26, 132.0], [135.583867, 35.500086, 4.43, 132.0], [135.583866, 35.500073, 4.88, 130.0], [135.583862, 35.500035, 2.98, 127.0], [135.583857, 35.499996, 4.0, 123.0], [135.583856, 35.499984, 3.38, 122.0], [135.583851, 35.499939, 3.58, 118.0], [135.583844, 35.499875, 3.18, 113.0], [135.583842, 35.499862, 3.23, 112.0], [135.583842, 35.499862, 3.0, 112.0], [135.583839, 35.49983, 3.67, 109.0], [135.583837, 35.499811, 2.96, 107.0], [135.583836, 35.499805, 2.88, 106.0], [135.583832, 35.499773, 3.01, 102.0], [135.583831, 35.49976, 2.7, 101.0], [135.58383, 35.499754, 2.91, 100.0], [135.583829, 35.499747, 2.47, 100.0], [135.583824, 35.499703, 2.77, 95.0], [135.583823, 35.49969, 2.65, 93.0], [135.583821, 35.499671, 3.12, 91.0], [135.58382, 35.499664, 3.6, 90.0], [135.583816, 35.499632, 1.65, 87.0], [135.583814, 35.499613, 2.65, 85.0], [135.583814, 35.499607, 2.71, 84.0], [135.583813, 35.499601, 1.48, 84.0], [135.583811, 35.499588, 1.34, 82.0], [135.583809, 35.499569, 1.56, 80.0], [135.583808, 35.499556, 2.02, 78.0], [135.583808, 35.499556, 1.95, 78.0], [135.583808, 35.499556, 3.09, 78.0], [135.583804, 35.499524, 1.72, 75.0], [135.583803, 35.499511, 1.91, 74.0], [135.583803, 35.499511, 1.52, 74.0], [135.5838, 35.499486, 1.64, 71.0], [135.583797, 35.499466, 0.91, 69.0], [135.583796, 35.499454, 1.02, 67.0], [135.58379, 35.499403, 1.54, 62.0], [135.583778, 35.499294, 0.83, 50.0], [135.582868, 35.491328, 0.97, 35.0], [135.582867, 35.491316, 1.31, 37.0], [135.582859, 35.491246, 0.96, 44.0], [135.582848, 35.49115, 1.47, 49.0], [135.582831, 35.490997, 2.17, 55.0], [135.582824, 35.490933, 2.14, 59.0], [135.582823, 35.490927, 1.27, 59.0], [135.582822, 35.490914, 1.36, 60.0], [135.58282, 35.490902, 2.53, 61.0], [135.582818, 35.490876, 2.48, 63.0], [135.582812, 35.490825, 2.64, 65.0], [135.582803, 35.490742, 1.5, 63.0], [135.582798, 35.490697, 2.83, 63.0], [135.582775, 35.490492, 2.64, 51.0], [135.582774, 35.49048, 2.0, 51.0], [135.582766, 35.490409, 1.98, 47.0], [135.582765, 35.490403, 2.25, 46.0], [135.58276, 35.490358, 2.31, 45.0], [135.582752, 35.490287, 2.23, 43.0], [135.582747, 35.490242, 2.14, 42.0], [135.582747, 35.490236, 2.11, 42.0], [135.582742, 35.490197, 2.42, 42.0], [135.582738, 35.490152, 2.29, 42.0], [135.582733, 35.490107, 2.04, 38.0], [135.582733, 35.490107, 2.01, 38.0], [135.582728, 35.490061, 2.57, 35.0], [135.582723, 35.490023, 2.0, 32.0], [135.582723, 35.490023, 2.05, 32.0], [135.582718, 35.489977, 1.84, 29.0], [135.582713, 35.489932, 0.77, 27.0], [135.582713, 35.489932, 1.23, 27.0], [135.582712, 35.489919, 1.58, 27.0], [135.58271, 35.4899, 0.79, 26.0], [135.582704, 35.489848, 1.69, 26.0], [135.5827, 35.489809, 1.4, 26.0], [135.579091, 35.502314, 13.65, 464.0], [135.579085, 35.502263, 13.9, 459.0], [135.579079, 35.502211, 13.11, 453.0], [135.579078, 35.502205, 13.94, 452.0], [135.57907, 35.502135, 13.5, 444.0], [135.579067, 35.502109, 13.62, 442.0], [135.579054, 35.501994, 12.91, 429.0], [135.579051, 35.501962, 12.59, 425.0], [135.577633, 35.497825, 10.76, 9.0], [135.577631, 35.497806, 10.95, 7.0], [135.577614, 35.49766, 10.98, 11.0], [135.577605, 35.49757, 10.78, 8.0], [135.577602, 35.497545, 11.17, 10.0], [135.577976, 35.499859, 0.72, 192.0], [135.577975, 35.499846, 0.64, 191.0], [135.577972, 35.499814, 0.72, 187.0], [135.577969, 35.499788, 0.66, 184.0], [135.58399, 35.500941, 7.67, 212.0], [135.583986, 35.500903, 7.52, 208.0], [135.583986, 35.500903, 7.62, 208.0], [135.583982, 35.500877, 6.98, 206.0], [135.583979, 35.500852, 7.64, 203.0], [135.583978, 35.500845, 6.95, 202.0], [135.583976, 35.50082, 7.87, 200.0], [135.583975, 35.500813, 6.75, 200.0], [135.58397, 35.500775, 6.95, 196.0], [135.583964, 35.500731, 7.13, 192.0], [135.583853, 35.499808, 3.44, 106.0], [135.583849, 35.499776, 3.45, 103.0], [135.583849, 35.499776, 3.07, 103.0], [135.583847, 35.499757, 3.68, 101.0], [135.583843, 35.499725, 3.28, 97.0], [135.583836, 35.499662, 3.05, 90.0], [135.583833, 35.499636, 3.01, 87.0]];
+var bounds = L.latLngBounds(
+  [CORE.latOfRow(META.rows - 1) - META.dlat / 2, CORE.lonOfCol(0) - META.dlon / 2],
+  [CORE.latOfRow(0) + META.dlat / 2, CORE.lonOfCol(META.cols - 1) + META.dlon / 2]);
+var map = L.map("map", { maxZoom: 18, minZoom: 12 });
+map.fitBounds(bounds);
+L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png",
+  { attribution: "地理院タイル（国土地理院）", maxZoom: 18 }).addTo(map);
+L.control.scale({ imperial: false }).addTo(map);
+
+function renderDepthCanvas(showConf){
+  var cv = document.createElement("canvas");
+  cv.width = META.cols; cv.height = META.rows;
+  var ctx = cv.getContext("2d");
+  var img = ctx.createImageData(META.cols, META.rows);
+  for (var r = 0; r < META.rows; r++){
+    for (var c = 0; c < META.cols; c++){
+      var d = CORE.depthAt(r, c);
+      if (d === null) continue;
+      var col = CORE.colorForDepth(d);
+      var j = (r * META.cols + c) * 4;
+      img.data[j] = col[0]; img.data[j + 1] = col[1]; img.data[j + 2] = col[2];
+      img.data[j + 3] = 235;
+      if (showConf && CORE.reliability(d) === "low"){
+        img.data[j] = Math.round(col[0] * 0.55);
+        img.data[j + 1] = Math.round(col[1] * 0.45);
+        img.data[j + 2] = Math.round(col[2] * 0.75);
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  if (showConf){ // dot texture on low-confidence cells
+    ctx.fillStyle = "rgba(40,0,60,0.55)";
+    for (var r2 = 0; r2 < META.rows; r2++)
+      for (var c2 = 0; c2 < META.cols; c2++){
+        var d2 = CORE.depthAt(r2, c2);
+        if (d2 !== null && CORE.reliability(d2) === "low") ctx.fillRect(c2, r2, 1, 1);
+      }
+  }
+  return cv;
+}
+function renderSlopeCanvas(){
+  var cv = document.createElement("canvas");
+  cv.width = META.cols; cv.height = META.rows;
+  var ctx = cv.getContext("2d");
+  var img = ctx.createImageData(META.cols, META.rows);
+  for (var r = 0; r < META.rows; r++){
+    for (var c = 0; c < META.cols; c++){
+      var g = CORE.gradientAt(r, c);
+      if (g === null || g < 0.5) continue;
+      var j = (r * META.cols + c) * 4;
+      img.data[j] = 255; img.data[j + 1] = 70; img.data[j + 2] = 0;
+      img.data[j + 3] = Math.round(255 * Math.min(0.85, 0.25 + g * 0.4));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+var depthLayer = L.imageOverlay(renderDepthCanvas(true).toDataURL(), bounds, { opacity: 0.92 }).addTo(map);
+var slopeLayer = L.imageOverlay(renderSlopeCanvas().toDataURL(), bounds, { opacity: 1 });
+slopeLayer.addTo(map);
+
+function segLayer(levels, fn, style){
+  var group = L.layerGroup();
+  levels.forEach(function(lev){
+    var segs = fn(lev);
+    var lines = segs.map(function(s){ return [[s[0][1], s[0][0]], [s[1][1], s[1][0]]]; });
+    if (lines.length) group.addLayer(L.polyline(lines, style));
+  });
+  return group;
+}
+var contourLayer = segLayer([2, 4, 6, 8, 10], CORE.marchingDepth,
+  { color: "#08306b", weight: 1.3, opacity: 0.85 }).addTo(map);
+var distLayer = segLayer([30, 50, 100, 150, 300], CORE.marchingDist,
+  { color: "#444444", weight: 1, opacity: 0.7, dashArray: "5 4" }).addTo(map);
+var pointLayer = L.layerGroup();
+POINTS.forEach(function(p){
+  var m = L.circleMarker([p[1], p[0]], { radius: 3, color: "#ffffff", weight: 1,
+    fillColor: "#e31a1c", fillOpacity: 0.95 });
+  m.on("click", function(){ showMeasured(p); });
+  pointLayer.addLayer(m);
+});
+pointLayer.addTo(map);
+
+function nearestPoint(lon, lat, maxM){
+  var best = null, bd = maxM;
+  for (var i = 0; i < POINTS.length; i++){
+    var d = CORE.distM([lon, lat], [POINTS[i][0], POINTS[i][1]]);
+    if (d < bd){ bd = d; best = POINTS[i]; }
+  }
+  return best ? { point: best, dist: bd } : null;
+}
+var card = document.getElementById("card");
+function showCard(html){
+  document.getElementById("cardDepth").innerHTML = html.depth;
+  document.getElementById("cardDist").innerHTML = html.dist || "";
+  document.getElementById("cardConf").innerHTML = html.conf || "";
+  document.getElementById("cardMeas").innerHTML = html.meas || "";
+  card.style.display = "block";
+}
+function showMeasured(p){
+  showCard({ depth: "実測 " + p[2].toFixed(1) + " m",
+    dist: "ICESat-2 ATL24 実測点（岸から約 " + Math.round(p[3]) + " m）",
+    conf: "衛星レーザーによる実測値です（推定ではありません）",
+    meas: "" });
+}
+map.on("click", function(e){
+  var lon = e.latlng.lng, lat = e.latlng.lat;
+  var cell = CORE.cellAt(lon, lat);
+  if (!cell || cell.depth === null){
+    showCard({ depth: "欠測", dist: "この地点は推定範囲外です（陸地・港湾・データなし）",
+      conf: "", meas: "" });
+    return;
+  }
+  var rel = CORE.reliability(cell.depth);
+  var conf = (rel === "low")
+    ? "<span class='low'>信頼度：低（5〜10m帯・検証RMSE 2.87m）</span>"
+    : "信頼度：通常（検証RMSE 0-5m帯 0.63〜0.86m）";
+  var near = nearestPoint(lon, lat, 25);
+  var dd = CORE.displayDepth(cell.depth);
+  showCard({ depth: "水深（衛星推定） " + dd.toFixed(1) + " m" +
+             (cell.depth < 0 ? "（汀線付近）" : ""),
+    dist: "岸から約 " + (cell.shoreDist !== null ? Math.round(cell.shoreDist) : "-") + " m",
+    conf: conf,
+    meas: near ? "近くに実測点あり：実測 " + near.point[2].toFixed(1) +
+                 " m（約 " + Math.round(near.dist) + " m先・ICESat-2）" : "" });
+});
+document.getElementById("cardClose").onclick = function(){ card.style.display = "none"; };
+
+// --- cross-section by long-press (contextmenu) on two points ---
+var profPts = [], profMarkers = [], profLine = null;
+var hintEl = document.getElementById("hint");
+var hintDefault = hintEl.textContent;
+function flashHint(msg){
+  hintEl.textContent = msg;
+  setTimeout(function(){ hintEl.textContent = hintDefault; }, 2600);
+}
+map.on("contextmenu", function(e){
+  if (profPts.length >= 2){ clearProfile(); }
+  if (profPts.length === 1 &&
+      CORE.distM([e.latlng.lng, e.latlng.lat], profPts[0]) < 20){
+    flashHint("断面の2点目は、1点目から20m以上離れた場所を長押ししてください");
+    return;
+  }
+  profPts.push([e.latlng.lng, e.latlng.lat]);
+  var mk = L.circleMarker(e.latlng, { radius: 6, color: "#ffffff", weight: 2,
+    fillColor: "#ff7800", fillOpacity: 1 }).addTo(map);
+  profMarkers.push(mk);
+  if (profPts.length === 2){
+    profLine = L.polyline([[profPts[0][1], profPts[0][0]], [profPts[1][1], profPts[1][0]]],
+      { color: "#ff7800", weight: 2 }).addTo(map);
+    drawProfile(CORE.sampleProfile(profPts[0], profPts[1], 10));
+  }
+});
+function clearProfile(){
+  profPts = [];
+  profMarkers.forEach(function(m){ map.removeLayer(m); });
+  profMarkers = [];
+  if (profLine){ map.removeLayer(profLine); profLine = null; }
+  document.getElementById("prof").style.display = "none";
+}
+document.getElementById("profClear").onclick = clearProfile;
+function drawProfile(prof){
+  if (!prof || prof.length < 20){
+    document.getElementById("profInfo").textContent =
+      "2点が近すぎます。20m以上離れた2点を長押ししてください";
+    document.getElementById("prof").style.display = "block";
+    return;
+  }
+  prof = { length: prof.length, samples: prof.samples.map(function(s){
+    return { s: s.s, depth: CORE.displayDepth(s.depth), shoreDist: s.shoreDist };
+  }) };
+  var cv = document.getElementById("profCanvas");
+  var ctx = cv.getContext("2d");
+  var W = cv.width, H = cv.height, L = 46, R = 10, T = 12, B = 24;
+  ctx.clearRect(0, 0, W, H);
+  var maxD = 10;
+  prof.samples.forEach(function(s){ if (s.depth !== null) maxD = Math.max(maxD, s.depth); });
+  maxD = Math.ceil(maxD);
+  function X(s){ return L + (s / prof.length) * (W - L - R); }
+  function Y(d){ return T + (d / maxD) * (H - T - B); }
+  ctx.strokeStyle = "#dddddd"; ctx.fillStyle = "#666666"; ctx.font = "11px sans-serif";
+  for (var g = 0; g <= maxD; g += 2){
+    ctx.beginPath(); ctx.moveTo(L, Y(g)); ctx.lineTo(W - R, Y(g)); ctx.stroke();
+    ctx.fillText(g + "m", 8, Y(g) + 4);
+  }
+  ctx.fillText("0m", L - 4, H - 6);
+  ctx.fillText(Math.round(prof.length) + "m", W - R - 34, H - 6);
+  // steepest 30 m window (kakeagari)
+  var best = null;
+  for (var i = 1; i < prof.samples.length - 1; i++){
+    var a = prof.samples[i - 1], b = prof.samples[i + 1];
+    if (a.depth === null || b.depth === null || b.s - a.s === 0) continue;
+    var gr = Math.abs(b.depth - a.depth) / (b.s - a.s) * 10; // m per 10 m
+    if (!best || gr > best.gr) best = { gr: gr, s: prof.samples[i].s, depth: prof.samples[i].depth };
+  }
+  ctx.beginPath();
+  var started = false;
+  prof.samples.forEach(function(s){
+    if (s.depth === null){ started = false; return; }
+    if (!started){ ctx.moveTo(X(s.s), Y(s.depth)); started = true; }
+    else ctx.lineTo(X(s.s), Y(s.depth));
+  });
+  ctx.strokeStyle = "#0b5394"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.lineTo(X(prof.length), Y(maxD)); ctx.lineTo(L, Y(maxD)); ctx.closePath();
+  ctx.fillStyle = "rgba(116,182,236,0.35)"; ctx.fill();
+  var info = "全長 " + Math.round(prof.length) + " m";
+  if (best && best.gr >= 0.8 && best.depth !== null){
+    ctx.fillStyle = "#e31a1c";
+    ctx.beginPath(); ctx.arc(X(best.s), Y(best.depth), 5, 0, 7); ctx.fill();
+    info += " ／ かけ上がり：約 " + Math.round(best.s) + " m地点（傾斜 " +
+            best.gr.toFixed(1) + " m / 10m）";
+  } else info += " ／ 大きなかけ上がりは検出されませんでした";
+  document.getElementById("profInfo").textContent = info;
+  document.getElementById("prof").style.display = "block";
+}
+
+// --- layer toggles ---
+function bindToggle(id, fn){
+  document.getElementById(id).addEventListener("change", function(ev){ fn(ev.target.checked); });
+}
+bindToggle("lyContour", function(on){ on ? contourLayer.addTo(map) : map.removeLayer(contourLayer); });
+bindToggle("lyDist", function(on){ on ? distLayer.addTo(map) : map.removeLayer(distLayer); });
+bindToggle("lyPoints", function(on){ on ? pointLayer.addTo(map) : map.removeLayer(pointLayer); });
+bindToggle("lySlope", function(on){ on ? slopeLayer.addTo(map) : map.removeLayer(slopeLayer); });
+bindToggle("lyConf", function(on){
+  map.removeLayer(depthLayer);
+  depthLayer = L.imageOverlay(renderDepthCanvas(on).toDataURL(), bounds, { opacity: 0.92 }).addTo(map);
+});
+
+// --- info modal ---
+var v = META.validation;
+document.getElementById("modalBox").innerHTML =
+  "<h3>NIGHT DEPTH SHORE V0.1 について</h3>" +
+  "対象海域：" + META.area + "（岸から300m以内・水深0〜10m）<br>" +
+  "<h3>データ出典</h3>" +
+  "・衛星画像：Sentinel-2 L2A（" + META.imageDate + "撮影、雲量2.98%）ESA / Earth Search（登録不要で取得）<br>" +
+  "・実測点：ICESat-2 ATL24 V3（NASA / NSIDC、SlideRule経由で取得）<br>" +
+  "・背景地図：地理院タイル（国土地理院）<br>" +
+  "<h3>推定方法と精度</h3>" +
+  "・方法：Stumpfバンド比をATL24実測点で較正（東半分 " + META.calibrationN + "点）<br>" +
+  "・独立検証（西半分 " + v.n + "点・別トラック）：RMSE " + v.rmse_m + " m、MAE " + v.mae_m + " m<br>" +
+  "・深度帯別RMSE：0-2m " + v.rmse_0_2m + " m / 2-5m " + v.rmse_2_5m + " m / 5-10m " + v.rmse_5_10m + " m<br>" +
+  "・<b>5〜10m帯は精度が不足しています</b>（点模様で表示し、タップ時にも警告します）<br>" +
+  "・有効カバー率：" + Math.round(META.coverage * 1000) / 10 + "%<br>" +
+  "・本海域の推定最大水深は約8.5mです。そのため10m等深線は表示されません（架空の等深線は描きません）<br>" +
+  "・汀線付近の71セルでは推定値がわずかに負（最小−1.0m）になります。表示上は0mとして扱います（元の推定データは変更していません）<br>" +
+  "<h3>基準面と注意</h3>" +
+  "・水深は撮影時の海面基準です（基準面の不確かさ ±0.2m）<br>" +
+  "・検証は単一トラック・単一日のデータに基づきます。他海域への一般化はしていません<br>" +
+  "・これは衛星推定による岸釣り用参考情報です。<b>航海・安全判断には使用できません</b><br>" +
+  "<button onclick='document.getElementById(\"modal\").style.display=\"none\"' " +
+  "style='margin-top:10px;padding:8px 16px;font-size:14px'>閉じる</button>";
+document.getElementById("infoBtn").onclick = function(){
+  document.getElementById("modal").style.display = "block";
+};
+</script>
+</body>
+</html>
