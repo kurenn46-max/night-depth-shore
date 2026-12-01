@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>NIGHT DEPTH SHORE V0.1 - 若狭和田</title>
+<title>NIGHT DEPTH SHORE V0.2 - 若狭和田</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   html, body { margin:0; padding:0; height:100%; font-family: sans-serif; }
@@ -16,9 +16,9 @@
                 padding:3px 8px; border-radius:10px; white-space:nowrap; }
   #hdr button { background:#fff; color:#08263f; border:0; border-radius:6px; font-size:13px;
                 padding:6px 10px; font-weight:700; }
-  #hint { position:absolute; top:52px; left:0; right:0; z-index:999; text-align:center;
+  #hint { position:absolute; top:78px; left:0; right:0; z-index:999; text-align:center;
           font-size:12px; color:#fff; background:rgba(0,0,0,.45); padding:3px 0; }
-  #layers { position:absolute; top:86px; right:10px; z-index:1000; background:rgba(255,255,255,.95);
+  #layers { position:absolute; top:112px; right:10px; z-index:1000; background:rgba(255,255,255,.95);
             border-radius:8px; padding:8px 10px; font-size:13px; box-shadow:0 1px 5px rgba(0,0,0,.4); }
   #layers label { display:block; margin:3px 0; }
   #card { position:absolute; left:10px; right:10px; bottom:10px; z-index:1000; background:#fff;
@@ -39,13 +39,18 @@
   #legend { position:absolute; left:10px; bottom:10px; z-index:999; background:rgba(255,255,255,.92);
             border-radius:8px; padding:6px 9px; font-size:11px; line-height:1.5; }
   .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .depth-label { background:none; border:none; pointer-events:none; }
+  .depth-label span { display:flex; align-items:center; justify-content:center;
+    width:28px; height:16px; margin-left:-14px; margin-top:-8px;
+    color:#ffffff; font-size:11px; font-weight:700;
+    text-shadow:0 0 3px #08306b, 0 0 3px #08306b, 1px 1px 2px #08306b, -1px -1px 2px #08306b; }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="hdr">
   <div>
-    <div class="t">NIGHT DEPTH SHORE V0.1</div>
+    <div class="t">NIGHT DEPTH SHORE V0.2</div>
     <div class="s">若狭和田ビーチ（高浜町）・岸釣り用水深マップ</div>
   </div>
   <span class="badge">衛星推定・航海利用不可</span>
@@ -64,7 +69,8 @@
   <span class="sw" style="background:#bedef6"></span>2m
   <span class="sw" style="background:#74b6ec"></span>5m
   <span class="sw" style="background:#1a60c6"></span>10m<br>
-  点模様＝信頼度が低い水深帯（5〜10m）
+  点模様＝信頼度が低い水深帯（5〜10m）<br>
+  数字＝推定水深（m）・拡大で詳細表示
 </div>
 <div id="card">
   <button class="close" id="cardClose">×</button>
@@ -266,6 +272,81 @@ var DEPTH_CORE = (function(){
     if (d === null || d === undefined || isNaN(d)) return null;
     return Math.max(0, d);
   }
+  // --- V0.2: zoom-linked display tiers (display only; the stored data,
+  // the model and the accuracy figures never change with zoom) ---
+  function tierForZoom(z){
+    if (z <= 13) return "wide";
+    if (z <= 15) return "mid";
+    return "detail";
+  }
+  function levelsForTier(tier){
+    if (tier === "wide") return [5];
+    if (tier === "mid") return [2, 4, 6, 8, 10];
+    return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  }
+  function distLevelsForTier(tier){
+    if (tier === "wide") return [300];
+    if (tier === "mid") return [100, 300];
+    return [30, 50, 100, 150, 300];
+  }
+  function colorStepForTier(tier){
+    if (tier === "wide") return 5;
+    if (tier === "mid") return 2;
+    return 0;
+  }
+  function quantizeDepth(d, step){
+    if (d === null || d === undefined || isNaN(d)) return null;
+    if (!step || step <= 0) return d;
+    return Math.floor(Math.max(0, d) / step) * step;
+  }
+  // On-screen size of one ~10 m grid cell in pixels (Web Mercator at the
+  // grid latitude). Used only to space the depth-number labels.
+  function cellPxAtZoom(z){
+    var mpp = 156543.03392 * Math.cos(META.lat0 * Math.PI / 180) / Math.pow(2, z);
+    return 10 / mpp;
+  }
+  function labelStrideForZoom(z, tier){
+    var spacing = tier === "wide" ? 55 : tier === "mid" ? 70 : 85;
+    var s = Math.round(spacing / Math.max(0.2, cellPxAtZoom(z)));
+    return Math.max(3, Math.min(240, s));
+  }
+  function labelCapForTier(tier){
+    if (tier === "wide") return 14;
+    if (tier === "mid") return 40;
+    return 70;
+  }
+  // Depth-number labels, chosen greedily from valid cells: scan the
+  // visible area on a sub-grid, keep a cell only if it is at least
+  // ~stride cells away from every label already kept. Labels therefore
+  // sit only on real data, never crowd, and the count is capped.
+  function sampleLabels(tier, zoom, lonMin, latMin, lonMax, latMax){
+    var stride = labelStrideForZoom(zoom, tier);
+    var cap = labelCapForTier(tier);
+    var minD2 = Math.pow(stride * 0.9, 2);
+    var scan = Math.max(1, Math.floor(stride / 3));
+    var c0 = Math.max(0, Math.floor((lonMin - META.lon0) / META.dlon));
+    var c1 = Math.min(META.cols - 1, Math.ceil((lonMax - META.lon0) / META.dlon));
+    var r0 = Math.max(0, Math.floor((META.lat0 - latMax) / META.dlat));
+    var r1 = Math.min(META.rows - 1, Math.ceil((META.lat0 - latMin) / META.dlat));
+    var picked = [];
+    var rowIdx = 0;
+    for (var r = r0; r <= r1 && picked.length < cap; r += scan, rowIdx++){
+      var off = (rowIdx % 2) ? Math.floor(scan / 2) : 0;
+      for (var c = c0 + off; c <= c1 && picked.length < cap; c += scan){
+        var d = depthAt(r, c);
+        if (d === null) continue;
+        var clash = false;
+        for (var i = 0; i < picked.length; i++){
+          var dx = picked[i].c - c, dy = picked[i].r - r;
+          if (dx * dx + dy * dy < minD2){ clash = true; break; }
+        }
+        if (!clash) picked.push({ r: r, c: c, depth: displayDepth(d) });
+      }
+    }
+    return picked.map(function(p){
+      return { lon: lonOfCol(p.c), lat: latOfRow(p.r), depth: p.depth };
+    });
+  }
   return { META: META, DEPTH: DEPTH, DIST: DIST, SENT_D: SENT_D, SENT_T: SENT_T,
            validAt: validAt, depthAt: depthAt, distAt: distAt,
            lonOfCol: lonOfCol, latOfRow: latOfRow, cellAt: cellAt,
@@ -273,7 +354,12 @@ var DEPTH_CORE = (function(){
            sampleProfile: sampleProfile, marchingDepth: marchingDepth,
            marchingDist: marchingDist, gradientAt: gradientAt,
            colorForDepth: colorForDepth, reliability: reliability,
-           displayDepth: displayDepth };
+           displayDepth: displayDepth,
+           tierForZoom: tierForZoom, levelsForTier: levelsForTier,
+           distLevelsForTier: distLevelsForTier,
+           colorStepForTier: colorStepForTier, quantizeDepth: quantizeDepth,
+           cellPxAtZoom: cellPxAtZoom, labelStrideForZoom: labelStrideForZoom,
+           labelCapForTier: labelCapForTier, sampleLabels: sampleLabels };
 })();
 if (typeof window !== "undefined") window.DEPTH_CORE = DEPTH_CORE;
 </script>
@@ -287,13 +373,14 @@ var POINTS = [[135.562267, 35.490516, 0.61, 4.0], [135.562256, 35.490605, 0.53, 
 var bounds = L.latLngBounds(
   [CORE.latOfRow(META.rows - 1) - META.dlat / 2, CORE.lonOfCol(0) - META.dlon / 2],
   [CORE.latOfRow(0) + META.dlat / 2, CORE.lonOfCol(META.cols - 1) + META.dlon / 2]);
-var map = L.map("map", { maxZoom: 18, minZoom: 12 });
+var map = L.map("map", { maxZoom: 17, minZoom: 12, zoomControl: false });
 map.fitBounds(bounds);
+L.control.zoom({ position: "bottomright" }).addTo(map);
 L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png",
-  { attribution: "地理院タイル（国土地理院）", maxZoom: 18 }).addTo(map);
+  { attribution: "地理院タイル（国土地理院）", maxZoom: 17 }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
 
-function renderDepthCanvas(showConf){
+function renderDepthCanvas(showConf, step){
   var cv = document.createElement("canvas");
   cv.width = META.cols; cv.height = META.rows;
   var ctx = cv.getContext("2d");
@@ -302,7 +389,7 @@ function renderDepthCanvas(showConf){
     for (var c = 0; c < META.cols; c++){
       var d = CORE.depthAt(r, c);
       if (d === null) continue;
-      var col = CORE.colorForDepth(d);
+      var col = CORE.colorForDepth(CORE.quantizeDepth(d, step));
       var j = (r * META.cols + c) * 4;
       img.data[j] = col[0]; img.data[j + 1] = col[1]; img.data[j + 2] = col[2];
       img.data[j + 3] = 235;
@@ -341,10 +428,6 @@ function renderSlopeCanvas(){
   ctx.putImageData(img, 0, 0);
   return cv;
 }
-var depthLayer = L.imageOverlay(renderDepthCanvas(true).toDataURL(), bounds, { opacity: 0.92 }).addTo(map);
-var slopeLayer = L.imageOverlay(renderSlopeCanvas().toDataURL(), bounds, { opacity: 1 });
-slopeLayer.addTo(map);
-
 function segLayer(levels, fn, style){
   var group = L.layerGroup();
   levels.forEach(function(lev){
@@ -354,10 +437,61 @@ function segLayer(levels, fn, style){
   });
   return group;
 }
-var contourLayer = segLayer([2, 4, 6, 8, 10], CORE.marchingDepth,
-  { color: "#08306b", weight: 1.3, opacity: 0.85 }).addTo(map);
-var distLayer = segLayer([30, 50, 100, 150, 300], CORE.marchingDist,
-  { color: "#444444", weight: 1, opacity: 0.7, dashArray: "5 4" }).addTo(map);
+// --- V0.2: zoom-linked display. The tier swaps pre-built layer groups
+// and re-renders the colour canvas only when the tier actually changes,
+// so zooming stays flicker-free. Data and accuracy never change. ---
+var contourOn = true, distOn = true, slopeOn = true, confOn = true;
+var curTier = CORE.tierForZoom(map.getZoom());
+var curStep = CORE.colorStepForTier(curTier);
+var contourGroups = {}, distGroups = {};
+["wide", "mid", "detail"].forEach(function(t){
+  contourGroups[t] = segLayer(CORE.levelsForTier(t), CORE.marchingDepth,
+    { color: "#08306b", weight: 1.3, opacity: 0.85 });
+  distGroups[t] = segLayer(CORE.distLevelsForTier(t), CORE.marchingDist,
+    { color: "#444444", weight: 1, opacity: 0.7, dashArray: "5 4" });
+});
+var contourLayer = contourGroups[curTier].addTo(map);
+var distLayer = distGroups[curTier].addTo(map);
+var depthLayer = L.imageOverlay(renderDepthCanvas(true, curStep).toDataURL(), bounds, { opacity: 0.92 }).addTo(map);
+var slopeLayer = L.imageOverlay(renderSlopeCanvas().toDataURL(), bounds, { opacity: 1 });
+if (curTier === "detail") slopeLayer.addTo(map);
+var labelLayer = L.layerGroup().addTo(map);
+function rebuildLabels(){
+  labelLayer.clearLayers();
+  var b = map.getBounds();
+  var labels = CORE.sampleLabels(curTier, map.getZoom(),
+    b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+  labels.forEach(function(lb){
+    var txt = curTier === "detail" ? lb.depth.toFixed(1) : String(Math.round(lb.depth));
+    var icon = L.divIcon({ className: "depth-label",
+      html: "<span>" + txt + "</span>", iconSize: [0, 0] });
+    labelLayer.addLayer(L.marker([lb.lat, lb.lon],
+      { icon: icon, interactive: false, keyboard: false }));
+  });
+}
+function applyTier(tier){
+  curTier = tier;
+  curStep = CORE.colorStepForTier(tier);
+  if (contourOn){ map.removeLayer(contourLayer); contourLayer = contourGroups[tier].addTo(map); }
+  else contourLayer = contourGroups[tier];
+  if (distOn){ map.removeLayer(distLayer); distLayer = distGroups[tier].addTo(map); }
+  else distLayer = distGroups[tier];
+  map.removeLayer(depthLayer);
+  depthLayer = L.imageOverlay(renderDepthCanvas(confOn, curStep).toDataURL(), bounds, { opacity: 0.92 }).addTo(map);
+  if (slopeOn && tier === "detail") slopeLayer.addTo(map);
+  else map.removeLayer(slopeLayer);
+  rebuildLabels();
+}
+map.on("zoomend", function(){
+  var t = CORE.tierForZoom(map.getZoom());
+  if (t !== curTier) applyTier(t); else rebuildLabels();
+});
+var labelTimer = null;
+map.on("moveend", function(){
+  clearTimeout(labelTimer);
+  labelTimer = setTimeout(rebuildLabels, 200);
+});
+rebuildLabels();
 var pointLayer = L.layerGroup();
 POINTS.forEach(function(p){
   var m = L.circleMarker([p[1], p[0]], { radius: 3, color: "#ffffff", weight: 1,
@@ -504,19 +638,24 @@ function drawProfile(prof){
 function bindToggle(id, fn){
   document.getElementById(id).addEventListener("change", function(ev){ fn(ev.target.checked); });
 }
-bindToggle("lyContour", function(on){ on ? contourLayer.addTo(map) : map.removeLayer(contourLayer); });
-bindToggle("lyDist", function(on){ on ? distLayer.addTo(map) : map.removeLayer(distLayer); });
+bindToggle("lyContour", function(on){ contourOn = on; on ? contourLayer.addTo(map) : map.removeLayer(contourLayer); });
+bindToggle("lyDist", function(on){ distOn = on; on ? distLayer.addTo(map) : map.removeLayer(distLayer); });
 bindToggle("lyPoints", function(on){ on ? pointLayer.addTo(map) : map.removeLayer(pointLayer); });
-bindToggle("lySlope", function(on){ on ? slopeLayer.addTo(map) : map.removeLayer(slopeLayer); });
+bindToggle("lySlope", function(on){
+  slopeOn = on;
+  if (on && curTier === "detail") slopeLayer.addTo(map);
+  else map.removeLayer(slopeLayer);
+});
 bindToggle("lyConf", function(on){
+  confOn = on;
   map.removeLayer(depthLayer);
-  depthLayer = L.imageOverlay(renderDepthCanvas(on).toDataURL(), bounds, { opacity: 0.92 }).addTo(map);
+  depthLayer = L.imageOverlay(renderDepthCanvas(on, curStep).toDataURL(), bounds, { opacity: 0.92 }).addTo(map);
 });
 
 // --- info modal ---
 var v = META.validation;
 document.getElementById("modalBox").innerHTML =
-  "<h3>NIGHT DEPTH SHORE V0.1 について</h3>" +
+  "<h3>NIGHT DEPTH SHORE V0.2 について</h3>" +
   "対象海域：" + META.area + "（岸から300m以内・水深0〜10m）<br>" +
   "<h3>データ出典</h3>" +
   "・衛星画像：Sentinel-2 L2A（" + META.imageDate + "撮影、雲量2.98%）ESA / Earth Search（登録不要で取得）<br>" +
@@ -530,6 +669,7 @@ document.getElementById("modalBox").innerHTML =
   "・有効カバー率：" + Math.round(META.coverage * 1000) / 10 + "%<br>" +
   "・本海域の推定最大水深は約8.5mです。そのため10m等深線は表示されません（架空の等深線は描きません）<br>" +
   "・汀線付近の71セルでは推定値がわずかに負（最小−1.0m）になります。表示上は0mとして扱います（元の推定データは変更していません）<br>" +
+  "・表示は拡大率に連動します：縮小時は5m刻みの等深線のみ、拡大すると2m刻み・1m刻みの等深線、水深の数字、岸距離の詳細、かけ上がりが順に表示されます。これは表示の切替であり、元の推定データと精度は変わりません<br>" +
   "<h3>基準面と注意</h3>" +
   "・水深は撮影時の海面基準です（基準面の不確かさ ±0.2m）<br>" +
   "・検証は単一トラック・単一日のデータに基づきます。他海域への一般化はしていません<br>" +
