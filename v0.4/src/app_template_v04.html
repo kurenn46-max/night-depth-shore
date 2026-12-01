@@ -9,17 +9,18 @@
   html, body { margin:0; padding:0; height:100%; font-family: sans-serif; }
   #map { position:absolute; inset:0; }
   #hdr { position:absolute; top:0; left:0; right:0; z-index:1000; background:rgba(8,38,63,.92); color:#fff;
-         padding:5px 10px; display:flex; align-items:center; gap:8px; }
+         padding:5px 10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  #hdr .btns { order:3; width:100%; display:flex; justify-content:flex-end; gap:6px; }
   #hdr .t { font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #hdr .badge { margin-left:auto; background:#c62828; color:#fff; font-size:9px; font-weight:700;
                 padding:2px 5px; border-radius:4px; white-space:nowrap; }
   #infoBtn, #panelBtn { background:#ffffff; color:#08263f; border:0; border-radius:6px; padding:5px 8px;
              font-size:11.5px; font-weight:700; white-space:nowrap; }
-  #hint { position:absolute; top:42px; left:50%; transform:translateX(-50%); z-index:999; text-align:center;
+  #hint { position:absolute; top:70px; left:50%; transform:translateX(-50%); z-index:999; text-align:center;
           font-size:11.5px; color:#fff; background:rgba(0,0,0,.45); padding:3px 12px; max-width:94vw;
           box-sizing:border-box; border-radius:12px; white-space:nowrap; overflow:hidden;
           text-overflow:ellipsis; transition:opacity .8s; }
-  #layers { position:absolute; top:44px; right:10px; z-index:1000; background:rgba(255,255,255,.96);
+  #layers { position:absolute; top:76px; right:10px; z-index:1000; background:rgba(255,255,255,.96);
             border-radius:8px; padding:8px 10px; font-size:13px; box-shadow:0 1px 5px rgba(0,0,0,.4);
             display:none; max-width:200px; }
   #layers label { display:block; padding:2px 0; }
@@ -58,12 +59,6 @@
   #modalClose { float:right; border:0; background:none; font-size:18px; color:#666; }
   .leaflet-container { -webkit-tap-highlight-color: transparent; }
   .zooming .depth-label { display:none; }
-  @media (max-width: 430px) {
-    #hdr { padding:5px 6px; gap:5px; }
-    #hdr .t { font-size:12px; }
-    #hdr .badge { font-size:8px; padding:2px 4px; }
-    #infoBtn, #panelBtn { font-size:11px; padding:4px 6px; }
-  }
 </style>
 </head>
 <body>
@@ -71,8 +66,8 @@
 <div id="hdr">
   <div class="t">NIGHT DEPTH｜舞鶴〜越前</div>
   <span class="badge">推定データ・航海利用不可</span>
-  <button id="infoBtn">情報</button>
-  <button id="panelBtn">表示・海域</button>
+  <div class="btns"><button id="infoBtn">情報</button>
+  <button id="panelBtn">表示・海域</button></div>
 </div>
 <div id="hint">タップ：水深 ／ ゾーン拡大で詳細表示</div>
 <div id="layers">
@@ -562,6 +557,17 @@ function zoneAtCenter(){
 
 // --- labels ---
 var labelGroup = L.layerGroup().addTo(map);
+function keepLabel(lat, lon){
+  var p = map.latLngToContainerPoint([lat, lon]);
+  var sz = map.getSize();
+  if (p.x < 32 || p.x > sz.x - 32 || p.y < 30 || p.y > sz.y - 24) return false;
+  var lg = document.getElementById("legend").getBoundingClientRect();
+  var mr = document.getElementById("map").getBoundingClientRect();
+  var lx = lg.left - mr.left, ly = lg.top - mr.top;
+  if (p.x > lx - 6 && p.x < lx + lg.width + 6 &&
+      p.y > ly - 6 && p.y < ly + lg.height + 6) return false;
+  return true;
+}
 function rebuildLabels(){
   labelGroup.clearLayers();
   var b = map.getBounds();
@@ -575,9 +581,10 @@ function rebuildLabels(){
   var labels = [];
   if (z){
     var spacing = curTier === "wide" ? 60 : curTier === "mid" ? 75 : 90;
-    var cap = curTier === "wide" ? 14 : curTier === "mid" ? 36 : 50;
+    var cap = curTier === "wide" ? 12 : curTier === "mid" ? 26 : 34;
     labels = CORE.sampleLabels(z, spacing, CORE.cellPxAtZoom(z, map.getZoom()), cap, w, s, e, n);
     labels.forEach(function(L0){
+      if (!keepLabel(L0.lat, L0.lon)) return;
       var txt = (curTier === "detail" ? L0.depth.toFixed(1) : Math.round(L0.depth)) + "m";
       labelGroup.addLayer(L.marker([L0.lat, L0.lon],
         { interactive: false, icon: L.divIcon({ className: "depth-label",
@@ -585,8 +592,9 @@ function rebuildLabels(){
     });
   } else if (map.getZoom() >= 11){
     labels = CORE.sampleLabels(CORE.BASE, 110, CORE.cellPxAtZoom(CORE.BASE, map.getZoom()),
-      25, w, s, e, n);
+      20, w, s, e, n);
     labels.forEach(function(L0){
+      if (!keepLabel(L0.lat, L0.lon)) return;
       labelGroup.addLayer(L.marker([L0.lat, L0.lon],
         { interactive: false, icon: L.divIcon({ className: "depth-label base",
           html: "<span>" + Math.round(L0.depth) + "m</span>", iconSize: null }) }));
@@ -596,13 +604,14 @@ function rebuildLabels(){
 var labelTimer = null;
 function scheduleLabels(){
   if (labelTimer) clearTimeout(labelTimer);
-  labelTimer = setTimeout(rebuildLabels, 150);
+  labelTimer = setTimeout(rebuildLabels, 250);
 }
 function onViewChanged(){
   // At close zoom the coarse base grid must read as coarse reference
   // cells, not as a smooth dark wash: switch its rendering to crisp.
   var bel = baseOverlay.getElement();
   if (bel) bel.style.imageRendering = map.getZoom() >= 13 ? "pixelated" : "auto";
+  baseOverlay.setOpacity(map.getZoom() >= 14 ? 0.5 : map.getZoom() === 13 ? 0.68 : 0.84);
   var zid = zoneAtCenter();
   var tier = CORE.tierForZoom(map.getZoom());
   var tierChanged = tier !== curTier;
@@ -645,12 +654,12 @@ function shiftBottomUI(up){
   var back = document.getElementById("backBtn");
   var zc = document.querySelector(".leaflet-bottom.leaflet-right");
   if (up){
-    var h = card.offsetHeight + 16;
+    var h = card.offsetHeight + 14;
     legend.style.bottom = h + "px";
-    back.style.bottom = (h + 70) + "px";
-    if (zc) zc.style.bottom = (h - 6) + "px";
+    back.style.display = "none";
+    if (zc) zc.style.bottom = h + "px";
   } else {
-    legend.style.bottom = ""; back.style.bottom = "";
+    legend.style.bottom = ""; back.style.display = "";
     if (zc) zc.style.bottom = "";
   }
 }
