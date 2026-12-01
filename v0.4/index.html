@@ -58,6 +58,12 @@
   #modalClose { float:right; border:0; background:none; font-size:18px; color:#666; }
   .leaflet-container { -webkit-tap-highlight-color: transparent; }
   .zooming .depth-label { display:none; }
+  @media (max-width: 430px) {
+    #hdr { padding:5px 6px; gap:5px; }
+    #hdr .t { font-size:12px; }
+    #hdr .badge { font-size:8px; padding:2px 4px; }
+    #infoBtn, #panelBtn { font-size:11px; padding:4px 6px; }
+  }
 </style>
 </head>
 <body>
@@ -419,8 +425,12 @@ function renderZoneCanvas(z){
   // distance to the nearest nodata cell).
   var N = z.rows * z.cols, INF = 1e9;
   var ed = new Float32Array(N);
-  for (var k = 0; k < N; k++)
-    ed[k] = z.depthAt((k / z.cols) | 0, k % z.cols) === null ? 0 : INF;
+  for (var k = 0; k < N; k++){
+    var rr = (k / z.cols) | 0, cc = k % z.cols;
+    // out-of-grid counts as nodata so the outer rim feathers too
+    ed[k] = z.depthAt(rr, cc) === null ? 0 :
+      (rr === 0 || cc === 0 || rr === z.rows - 1 || cc === z.cols - 1) ? 1 : INF;
+  }
   for (var r = 0; r < z.rows; r++) for (var c = 0; c < z.cols; c++){
     var i = r * z.cols + c; if (!ed[i]) continue;
     var m = ed[i];
@@ -587,6 +597,10 @@ function scheduleLabels(){
   labelTimer = setTimeout(rebuildLabels, 150);
 }
 function onViewChanged(){
+  // At close zoom the coarse base grid must read as coarse reference
+  // cells, not as a smooth dark wash: switch its rendering to crisp.
+  var bel = baseOverlay.getElement();
+  if (bel) bel.style.imageRendering = map.getZoom() >= 13 ? "pixelated" : "auto";
   var zid = zoneAtCenter();
   var tier = CORE.tierForZoom(map.getZoom());
   var tierChanged = tier !== curTier;
