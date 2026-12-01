@@ -10,18 +10,16 @@
   #map { position:absolute; inset:0; }
   #hdr { position:absolute; top:0; left:0; right:0; z-index:1000; background:rgba(8,38,63,.92); color:#fff;
          padding:5px 10px; display:flex; align-items:center; gap:8px; }
-  #hdr .t { font-size:14px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #hdr .badge { margin-left:auto; background:#c62828; color:#fff; font-size:10px; font-weight:700;
-                padding:2px 6px; border-radius:4px; white-space:nowrap; }
-  #infoBtn { background:#ffffff; color:#08263f; border:0; border-radius:6px; padding:5px 10px;
-             font-size:12px; font-weight:700; white-space:nowrap; }
-  #hint { position:absolute; top:44px; left:50%; transform:translateX(-50%); z-index:999; text-align:center;
-          font-size:12px; color:#fff; background:rgba(0,0,0,.45); padding:3px 12px;
-          border-radius:12px; white-space:nowrap; transition:opacity .8s; }
-  #panelBtn { position:absolute; top:44px; right:10px; z-index:1001; background:#fff; color:#08263f;
-              border:0; border-radius:8px; padding:7px 12px; font-size:13px; font-weight:700;
-              box-shadow:0 1px 5px rgba(0,0,0,.4); }
-  #layers { position:absolute; top:82px; right:10px; z-index:1000; background:rgba(255,255,255,.96);
+  #hdr .t { font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #hdr .badge { margin-left:auto; background:#c62828; color:#fff; font-size:9px; font-weight:700;
+                padding:2px 5px; border-radius:4px; white-space:nowrap; }
+  #infoBtn, #panelBtn { background:#ffffff; color:#08263f; border:0; border-radius:6px; padding:5px 8px;
+             font-size:11.5px; font-weight:700; white-space:nowrap; }
+  #hint { position:absolute; top:42px; left:50%; transform:translateX(-50%); z-index:999; text-align:center;
+          font-size:11.5px; color:#fff; background:rgba(0,0,0,.45); padding:3px 12px; max-width:94vw;
+          box-sizing:border-box; border-radius:12px; white-space:nowrap; overflow:hidden;
+          text-overflow:ellipsis; transition:opacity .8s; }
+  #layers { position:absolute; top:44px; right:10px; z-index:1000; background:rgba(255,255,255,.96);
             border-radius:8px; padding:8px 10px; font-size:13px; box-shadow:0 1px 5px rgba(0,0,0,.4);
             display:none; max-width:200px; }
   #layers label { display:block; padding:2px 0; }
@@ -68,9 +66,9 @@
   <div class="t">NIGHT DEPTH｜舞鶴〜越前</div>
   <span class="badge">推定データ・航海利用不可</span>
   <button id="infoBtn">情報</button>
+  <button id="panelBtn">表示・海域</button>
 </div>
 <div id="hint">タップ：水深 ／ ゾーン拡大で詳細表示</div>
-<button id="panelBtn">表示・海域</button>
 <div id="layers">
   <label><input type="checkbox" id="lyContour" checked> 等深線</label>
   <label><input type="checkbox" id="lyDist"> 岸からの距離線</label>
@@ -343,7 +341,7 @@ if (typeof window !== "undefined") window.DEPTH_CORE = DEPTH_CORE;
 var CORE = window.DEPTH_CORE;
 var REGION_BOUNDS = [[35.28, 135.15], [36.12, 136.35]];
 var map = L.map("map", { maxZoom: 17, minZoom: 9, zoomControl: false });
-map.fitBounds(REGION_BOUNDS);
+map.fitBounds(REGION_BOUNDS, { padding: [10, 10] });
 L.control.zoom({ position: "bottomright" }).addTo(map);
 L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png",
   { maxZoom: 17, attribution: "地理院タイル" }).addTo(map);
@@ -416,11 +414,38 @@ function renderZoneCanvas(z){
   var ctx = cv.getContext("2d");
   var img = ctx.createImageData(z.cols, z.rows);
   var weak = weakBands(z);
+  // Feather alpha near the data boundary so the zone does not end in
+  // a hard rectangular cut against the base layer (two-pass chamfer
+  // distance to the nearest nodata cell).
+  var N = z.rows * z.cols, INF = 1e9;
+  var ed = new Float32Array(N);
+  for (var k = 0; k < N; k++)
+    ed[k] = z.depthAt((k / z.cols) | 0, k % z.cols) === null ? 0 : INF;
+  for (var r = 0; r < z.rows; r++) for (var c = 0; c < z.cols; c++){
+    var i = r * z.cols + c; if (!ed[i]) continue;
+    var m = ed[i];
+    if (c > 0) m = Math.min(m, ed[i - 1] + 1);
+    if (r > 0) m = Math.min(m, ed[i - z.cols] + 1);
+    if (c > 0 && r > 0) m = Math.min(m, ed[i - z.cols - 1] + 1.5);
+    if (c < z.cols - 1 && r > 0) m = Math.min(m, ed[i - z.cols + 1] + 1.5);
+    ed[i] = m;
+  }
+  for (var r2 = z.rows - 1; r2 >= 0; r2--) for (var c2 = z.cols - 1; c2 >= 0; c2--){
+    var j = r2 * z.cols + c2; if (!ed[j]) continue;
+    var m2 = ed[j];
+    if (c2 < z.cols - 1) m2 = Math.min(m2, ed[j + 1] + 1);
+    if (r2 < z.rows - 1) m2 = Math.min(m2, ed[j + z.cols] + 1);
+    if (c2 < z.cols - 1 && r2 < z.rows - 1) m2 = Math.min(m2, ed[j + z.cols + 1] + 1.5);
+    if (c2 > 0 && r2 < z.rows - 1) m2 = Math.min(m2, ed[j + z.cols - 1] + 1.5);
+    ed[j] = m2;
+  }
   for (var r = 0; r < z.rows; r++) for (var c = 0; c < z.cols; c++){
     var raw = z.depthAt(r, c); if (raw === null) continue;
     var d = z.medianAt(r, c); if (d === null) d = raw;
     var col = CORE.colorForDepth(CORE.displayDepth(d)); var i = (r * z.cols + c) * 4;
-    img.data[i] = col[0]; img.data[i + 1] = col[1]; img.data[i + 2] = col[2]; img.data[i + 3] = 240;
+    var ef = Math.min(1, 0.3 + 0.7 * (ed[r * z.cols + c] / 6));
+    img.data[i] = col[0]; img.data[i + 1] = col[1]; img.data[i + 2] = col[2];
+    img.data[i + 3] = Math.round(240 * ef);
     if (confOn) for (var w = 0; w < weak.length; w++)
       if (raw >= weak[w][0] && raw < weak[w][1] && (r + c) % 2 === 0){
         img.data[i] = 20; img.data[i + 1] = 20; img.data[i + 2] = 20;
@@ -531,6 +556,9 @@ function rebuildLabels(){
   labelGroup.clearLayers();
   var b = map.getBounds();
   var w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
+  // inset the sampling bounds so labels are not clipped at screen edges
+  var mx = (e - w) * 0.03, my = (n - s) * 0.03;
+  w += mx; e -= mx; s += my; n -= my;
   var z = activeZoneId && zones[activeZoneId] && zones[activeZoneId].grid;
   var labels = [];
   if (z){
@@ -564,10 +592,13 @@ function onViewChanged(){
   var tierChanged = tier !== curTier;
   curTier = tier;
   if (zid !== activeZoneId){
+    var hadZone = !!activeZoneId;
     activeZoneId = zid;
     if (zid){
       flashHint(zoneMeta[zid].name + " 詳細ゾーン（衛星推定）を表示中");
       loadZone(zid).then(function(){ applyLayers(); scheduleLabels(); });
+    } else if (hadZone){
+      flashHint("全体表示（広域データ）に戻りました");
     }
     applyLayers();
   } else if (tierChanged){
@@ -593,13 +624,30 @@ setTimeout(function(){ document.getElementById("hint").style.opacity = 0; }, 600
 
 // --- tap card ---
 var card = document.getElementById("card");
+function shiftBottomUI(up){
+  var legend = document.getElementById("legend");
+  var back = document.getElementById("backBtn");
+  var zc = document.querySelector(".leaflet-bottom.leaflet-right");
+  if (up){
+    var h = card.offsetHeight + 16;
+    legend.style.bottom = h + "px";
+    back.style.bottom = (h + 8) + "px";
+    if (zc) zc.style.bottom = (h - 6) + "px";
+  } else {
+    legend.style.bottom = ""; back.style.bottom = "";
+    if (zc) zc.style.bottom = "";
+  }
+}
 function showCard(depthHtml, distTxt, confTxt){
   document.getElementById("cardDepth").innerHTML = depthHtml;
   document.getElementById("cardDist").textContent = distTxt || "";
   document.getElementById("cardConf").textContent = confTxt || "";
   card.style.display = "block";
+  shiftBottomUI(true);
 }
-document.getElementById("cardClose").onclick = function(){ card.style.display = "none"; };
+document.getElementById("cardClose").onclick = function(){
+  card.style.display = "none"; shiftBottomUI(false);
+};
 function reliabilityText(z, depth){
   var m = zoneMeta[z.id];
   var txt = "検証RMSE " + m.rmse.toFixed(2) + " m（独立検証 n=" + m.n + "）";
@@ -738,7 +786,7 @@ CORE.ZONE_MANIFEST.zones.forEach(function(m){
   };
   zb.appendChild(btn);
 });
-document.getElementById("backBtn").onclick = function(){ map.flyToBounds(REGION_BOUNDS); };
+document.getElementById("backBtn").onclick = function(){ map.flyToBounds(REGION_BOUNDS, { padding: [10, 10] }); };
 
 // --- info modal ---
 function buildModal(){
