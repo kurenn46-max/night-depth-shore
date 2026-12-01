@@ -561,11 +561,18 @@ function keepLabel(lat, lon){
   var p = map.latLngToContainerPoint([lat, lon]);
   var sz = map.getSize();
   if (p.x < 32 || p.x > sz.x - 32 || p.y < 30 || p.y > sz.y - 24) return false;
-  var lg = document.getElementById("legend").getBoundingClientRect();
   var mr = document.getElementById("map").getBoundingClientRect();
-  var lx = lg.left - mr.left, ly = lg.top - mr.top;
-  if (p.x > lx - 6 && p.x < lx + lg.width + 6 &&
-      p.y > ly - 6 && p.y < ly + lg.height + 6) return false;
+  var blockers = [document.getElementById("legend"),
+                  document.getElementById("backBtn"),
+                  document.querySelector(".leaflet-bottom.leaflet-right")];
+  for (var i = 0; i < blockers.length; i++){
+    var el = blockers[i];
+    if (!el || el.offsetParent === null) continue;
+    var r = el.getBoundingClientRect();
+    var lx = r.left - mr.left, ly = r.top - mr.top;
+    if (p.x > lx - 6 && p.x < lx + r.width + 6 &&
+        p.y > ly - 6 && p.y < ly + r.height + 6) return false;
+  }
   return true;
 }
 function rebuildLabels(){
