@@ -87,37 +87,24 @@ window.PILOT = { bandColor, haversineM, ringLatLngs, nearestCell, nearestPoint, 
 const map = L.map("map", { zoomControl: false, maxBounds: [[D.extent[1] - 0.012, D.extent[0] - 0.012], [D.extent[3] + 0.012, D.extent[2] + 0.012]], maxBoundsViscosity: 0.8 }).fitBounds([[D.extent[1], D.extent[0]], [D.extent[3], D.extent[2]]]);
 map.getContainer().style.background = "#274b63";
 L.control.zoom({ position: "bottomright" }).addTo(map);
-const TRANSPARENT = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 19, maxNativeZoom: 17, errorTileUrl: TRANSPARENT, crossOrigin: true });
-const std = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { attribution: "地理院タイル（標準地図）", maxZoom: 18 });
-L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { maxZoom: 19, maxNativeZoom: 18 }).addTo(map);
-// GSI serves a near-black placeholder tile (HTTP 200) where no aerial photo
-// exists offshore; detect it (dark + almost uniform) and hide it so the
-// standard-map underlay shows through instead of a black band.
-const probe = document.createElement("canvas"); probe.width = 8; probe.height = 8;
-photo.on("tileload", e => {
-  try {
-    const ctx = probe.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(e.tile, 0, 0, 8, 8);
-    const px = ctx.getImageData(0, 0, 8, 8).data;
-    let sum = 0; const vals = [];
-    for (let i = 0; i < px.length; i += 4) { const v = (px[i] + px[i + 1] + px[i + 2]) / 3; vals.push(v); sum += v; }
-    const mean = sum / vals.length;
-    const sd = Math.sqrt(vals.reduce((a, v) => a + (v - mean) ** 2, 0) / vals.length);
-    if (mean < 32 && sd < 10) e.tile.style.display = "none";
-  } catch (_) { /* CORS or decode issue: keep the tile as-is */ }
-});
-photo.addTo(map);
-L.control.layers({ "航空写真": photo, "標準地図": std }, {}, { position: "topleft" }).addTo(map);
+const esri = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { attribution: "Esri World Imagery", maxZoom: 19, maxNativeZoom: 18 });
+const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 19, maxNativeZoom: 17 });
+const std = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { attribution: "地理院タイル（標準地図）", maxZoom: 19, maxNativeZoom: 18 });
+esri.addTo(map);
+L.control.layers({ "衛星写真": esri, "航空写真（地理院）": photo, "標準地図": std }, null, { position: "topleft" }).addTo(map);
 
 const renderer = L.canvas({ padding: 0.5 });
-const cellLayer = L.layerGroup(), labelLayer = L.layerGroup(), contourLayer = L.layerGroup(),
+const cellLayer = L.layerGroup(), labelLayer = L.layerGroup(), labelThin = L.layerGroup(), contourLayer = L.layerGroup(),
       pointLayer = L.layerGroup(), nodataLayer = L.layerGroup(), lineLayer = L.layerGroup(), ringLayer = L.layerGroup();
 const CELL_HALF_LON = 0.000275, CELL_HALF_LAT = 0.000223;
 for (const c of D.cells) {
   L.rectangle([[c[1] - CELL_HALF_LAT, c[0] - CELL_HALF_LON], [c[1] + CELL_HALF_LAT, c[0] + CELL_HALF_LON]],
     { renderer, stroke: false, fillColor: bandColor(c[2]), fillOpacity: 0.62 }).addTo(cellLayer);
-  L.marker([c[1], c[0]], { icon: L.divIcon({ className: "cell-label", html: String(Math.round(c[2] * 10) / 10), iconSize: [36, 16] }), interactive: false }).addTo(labelLayer);
+  const mk = target => L.marker([c[1], c[0]], { icon: L.divIcon({ className: "cell-label", html: String(Math.round(c[2] * 10) / 10), iconSize: [36, 16] }), interactive: false }).addTo(target);
+  mk(labelLayer);
+  const ix = Math.round((c[0] - D.extent[0]) / 0.000549567694633463);
+  const iy = Math.round((c[1] - D.extent[1]) / 0.00044631866231961887);
+  if ((ix + iy) % 2 === 0) mk(labelThin);
 }
 for (const [lev, segs] of Object.entries(D.contours)) {
   for (const s of segs) L.polyline([[s[0][1], s[0][0]], [s[1][1], s[1][0]]], { renderer, color: "#37e0c8", weight: 2, opacity: 0.95 }).addTo(contourLayer);
@@ -166,9 +153,13 @@ L.marker([D.park[1], D.park[0]], { interactive: false }).addTo(map).bindTooltip(
 
 cellLayer.addTo(map); contourLayer.addTo(map); nodataLayer.addTo(map); pointLayer.addTo(map); ringLayer.addTo(map);
 function syncLabels() {
-  const show = map.getZoom() >= 15 && map.hasLayer(cellLayer);
-  if (show && !map.hasLayer(labelLayer)) labelLayer.addTo(map);
-  if (!show && map.hasLayer(labelLayer)) map.removeLayer(labelLayer);
+  const zoom = map.getZoom();
+  const show = zoom >= 15 && map.hasLayer(cellLayer);
+  const want = !show ? null : (zoom >= 17 ? labelLayer : labelThin);
+  for (const L2 of [labelLayer, labelThin]) {
+    if (L2 === want && !map.hasLayer(L2)) L2.addTo(map);
+    if (L2 !== want && map.hasLayer(L2)) map.removeLayer(L2);
+  }
 }
 map.on("zoomend", syncLabels); syncLabels();
 
