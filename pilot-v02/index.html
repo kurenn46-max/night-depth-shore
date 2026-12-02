@@ -87,8 +87,10 @@ window.PILOT = { bandColor, haversineM, ringLatLngs, nearestCell, nearestPoint, 
 const map = L.map("map", { zoomControl: false, maxBounds: [[D.extent[1] - 0.012, D.extent[0] - 0.012], [D.extent[3] + 0.012, D.extent[2] + 0.012]], maxBoundsViscosity: 0.8 }).fitBounds([[D.extent[1], D.extent[0]], [D.extent[3], D.extent[2]]]);
 map.getContainer().style.background = "#274b63";
 L.control.zoom({ position: "bottomright" }).addTo(map);
-const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 19, maxNativeZoom: 17 });
+const TRANSPARENT = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 19, maxNativeZoom: 17, errorTileUrl: TRANSPARENT });
 const std = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { attribution: "地理院タイル（標準地図）", maxZoom: 18 });
+L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { maxZoom: 19, maxNativeZoom: 18 }).addTo(map);
 photo.addTo(map);
 L.control.layers({ "航空写真": photo, "標準地図": std }, {}, { position: "topleft" }).addTo(map);
 
@@ -134,13 +136,12 @@ for (const [lev, segs] of Object.entries(D.lines)) {
 // casting rings from a draggable anchor
 let anchor = L.latLng(D.anchor[1], D.anchor[0]);
 const anchorMarker = L.marker(anchor, { draggable: true, icon: L.divIcon({ className: "", html: '<div class="anchor-dot" style="width:16px;height:16px"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }) }).addTo(map);
-anchorMarker.bindTooltip("投げる位置（ドラッグで移動）", { permanent: false, direction: "top" });
+anchorMarker.bindTooltip("投げる位置（ドラッグで移動）／黄円＝20・50・100m", { permanent: false, direction: "top" });
 function drawRings() {
   ringLayer.clearLayers();
   for (const [r, brg] of [[20, 0], [50, 55], [100, 115]]) {
     L.polyline(ringLatLngs([anchor.lng, anchor.lat], r), { color: "#ffdc5a", weight: 2, dashArray: "6 4" }).addTo(ringLayer);
-    const top = ringLatLngs([anchor.lng, anchor.lat], r, 72)[Math.round(brg / 360 * 72) % 72];
-    L.marker(top, { icon: L.divIcon({ className: "", html: `<span class="ring-label">投げて${r}m</span>`, iconSize: [56, 14] }), interactive: false }).addTo(ringLayer);
+    void brg;
   }
 }
 drawRings();
