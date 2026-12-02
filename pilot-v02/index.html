@@ -88,9 +88,25 @@ const map = L.map("map", { zoomControl: false, maxBounds: [[D.extent[1] - 0.012,
 map.getContainer().style.background = "#274b63";
 L.control.zoom({ position: "bottomright" }).addTo(map);
 const TRANSPARENT = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 19, maxNativeZoom: 17, errorTileUrl: TRANSPARENT });
+const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 19, maxNativeZoom: 17, errorTileUrl: TRANSPARENT, crossOrigin: true });
 const std = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { attribution: "地理院タイル（標準地図）", maxZoom: 18 });
 L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { maxZoom: 19, maxNativeZoom: 18 }).addTo(map);
+// GSI serves a near-black placeholder tile (HTTP 200) where no aerial photo
+// exists offshore; detect it (dark + almost uniform) and hide it so the
+// standard-map underlay shows through instead of a black band.
+const probe = document.createElement("canvas"); probe.width = 8; probe.height = 8;
+photo.on("tileload", e => {
+  try {
+    const ctx = probe.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(e.tile, 0, 0, 8, 8);
+    const px = ctx.getImageData(0, 0, 8, 8).data;
+    let sum = 0; const vals = [];
+    for (let i = 0; i < px.length; i += 4) { const v = (px[i] + px[i + 1] + px[i + 2]) / 3; vals.push(v); sum += v; }
+    const mean = sum / vals.length;
+    const sd = Math.sqrt(vals.reduce((a, v) => a + (v - mean) ** 2, 0) / vals.length);
+    if (mean < 32 && sd < 10) e.tile.style.display = "none";
+  } catch (_) { /* CORS or decode issue: keep the tile as-is */ }
+});
 photo.addTo(map);
 L.control.layers({ "航空写真": photo, "標準地図": std }, {}, { position: "topleft" }).addTo(map);
 
