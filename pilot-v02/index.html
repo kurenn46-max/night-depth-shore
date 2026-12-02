@@ -15,10 +15,13 @@
   #panel .big { font-size:20px; font-weight:bold; }
   #legend { position:absolute; right:8px; top:76px; z-index:1000; background:rgba(255,255,255,.92); border-radius:8px; padding:6px 8px; font-size:11px; line-height:1.55; }
   .sw { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-1px; border:1px solid #6663; }
-  .toggles { margin-top:4px; font-size:12px; }
-  .toggles label { margin-right:9px; }
-  .cell-label { color:#fff; font-size:11px; font-weight:bold; text-shadow:0 0 3px #0a2f55,0 0 3px #0a2f55; text-align:center; }
+  .toggles { margin-top:4px; font-size:12px; display:flex; flex-wrap:wrap; gap:2px 10px; }
+  .toggles label { white-space:nowrap; }
+  .cell-label { color:#fff; font-size:12.5px; font-weight:bold; text-shadow:0 0 3px #0a2f55,0 0 3px #0a2f55; text-align:center; }
   .contour-label { background:rgba(10,60,55,.75); color:#7dffec; border-radius:3px; font-size:10px; padding:0 3px; }
+  .leaflet-top { top: 66px; }
+  .leaflet-control-zoom { margin-bottom: 148px !important; }
+  .leaflet-control-attribution { margin-bottom: 148px; font-size: 9px; }
   .dist-label { background:rgba(255,255,255,.85); border:1px solid #888; border-radius:3px; font-size:10px; padding:0 2px; }
   .ring-label { background:rgba(80,55,0,.8); color:#ffdc5a; border-radius:3px; font-size:10px; padding:0 3px; }
   .anchor-dot { background:#ff3c3c; border:2px solid #fff; border-radius:50%; box-shadow:0 0 5px rgba(0,0,0,.6); }
@@ -27,7 +30,7 @@
 <body>
 <div id="map"></div>
 <div id="head"><b>NIGHT DEPTH パイロット V0.2：城山公園前（拡大・詳細版）</b> <span class="warn">試験版・正式判定は保留中</span><br>
-<span style="font-size:11px">数字＝推定水深（GMRT約50m格子・目安、誤差は集約指標でMAE約2m級＝個別地点の保証ではありません）。赤丸はドラッグで移動でき、投げる位置の基点になります。</span></div>
+<span style="font-size:11px">数字＝推定水深（約50m格子・目安、MAE約2m級＝地点の保証なし）。赤丸はドラッグ可＝投げる位置の基点。</span></div>
 <div id="legend"></div>
 <div id="panel"><span class="big">タップで水深を表示</span><br>
 <span id="detail">色つきセル＋数字＝推定水深／黄点＝実測（ICESat-2 ATL24）／灰色＝水域だがデータなし（欠測）／黄円＝基点から投げる距離</span>
@@ -81,8 +84,10 @@ function nearestPoint(lon, lat, maxM) {
 }
 window.PILOT = { bandColor, haversineM, ringLatLngs, nearestCell, nearestPoint, BANDS };
 
-const map = L.map("map").fitBounds([[D.extent[1], D.extent[0]], [D.extent[3], D.extent[2]]]);
-const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 18 });
+const map = L.map("map", { zoomControl: false, maxBounds: [[D.extent[1] - 0.012, D.extent[0] - 0.012], [D.extent[3] + 0.012, D.extent[2] + 0.012]], maxBoundsViscosity: 0.8 }).fitBounds([[D.extent[1], D.extent[0]], [D.extent[3], D.extent[2]]]);
+map.getContainer().style.background = "#274b63";
+L.control.zoom({ position: "bottomright" }).addTo(map);
+const photo = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", { attribution: "地理院タイル（航空写真）", maxZoom: 19, maxNativeZoom: 17 });
 const std = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { attribution: "地理院タイル（標準地図）", maxZoom: 18 });
 photo.addTo(map);
 L.control.layers({ "航空写真": photo, "標準地図": std }, {}, { position: "topleft" }).addTo(map);
@@ -94,7 +99,7 @@ const CELL_HALF_LON = 0.000275, CELL_HALF_LAT = 0.000223;
 for (const c of D.cells) {
   L.rectangle([[c[1] - CELL_HALF_LAT, c[0] - CELL_HALF_LON], [c[1] + CELL_HALF_LAT, c[0] + CELL_HALF_LON]],
     { renderer, stroke: false, fillColor: bandColor(c[2]), fillOpacity: 0.62 }).addTo(cellLayer);
-  L.marker([c[1], c[0]], { icon: L.divIcon({ className: "cell-label", html: String(Math.round(c[2] * 10) / 10), iconSize: [30, 14] }), interactive: false }).addTo(labelLayer);
+  L.marker([c[1], c[0]], { icon: L.divIcon({ className: "cell-label", html: String(Math.round(c[2] * 10) / 10), iconSize: [36, 16] }), interactive: false }).addTo(labelLayer);
 }
 for (const [lev, segs] of Object.entries(D.contours)) {
   for (const s of segs) L.polyline([[s[0][1], s[0][0]], [s[1][1], s[1][0]]], { renderer, color: "#37e0c8", weight: 2, opacity: 0.95 }).addTo(contourLayer);
@@ -132,9 +137,9 @@ const anchorMarker = L.marker(anchor, { draggable: true, icon: L.divIcon({ class
 anchorMarker.bindTooltip("投げる位置（ドラッグで移動）", { permanent: false, direction: "top" });
 function drawRings() {
   ringLayer.clearLayers();
-  for (const r of [20, 50, 100]) {
+  for (const [r, brg] of [[20, 0], [50, 55], [100, 115]]) {
     L.polyline(ringLatLngs([anchor.lng, anchor.lat], r), { color: "#ffdc5a", weight: 2, dashArray: "6 4" }).addTo(ringLayer);
-    const top = ringLatLngs([anchor.lng, anchor.lat], r, 4)[0];
+    const top = ringLatLngs([anchor.lng, anchor.lat], r, 72)[Math.round(brg / 360 * 72) % 72];
     L.marker(top, { icon: L.divIcon({ className: "", html: `<span class="ring-label">投げて${r}m</span>`, iconSize: [56, 14] }), interactive: false }).addTo(ringLayer);
   }
 }
@@ -144,7 +149,7 @@ L.marker([D.park[1], D.park[0]], { interactive: false }).addTo(map).bindTooltip(
 
 cellLayer.addTo(map); contourLayer.addTo(map); nodataLayer.addTo(map); pointLayer.addTo(map); ringLayer.addTo(map);
 function syncLabels() {
-  const show = map.getZoom() >= 16 && map.hasLayer(cellLayer);
+  const show = map.getZoom() >= 15 && map.hasLayer(cellLayer);
   if (show && !map.hasLayer(labelLayer)) labelLayer.addTo(map);
   if (!show && map.hasLayer(labelLayer)) map.removeLayer(labelLayer);
 }
